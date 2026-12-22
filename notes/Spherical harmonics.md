@@ -125,12 +125,38 @@ vs. regular tetrahedron $\sum_j\mathbf u_j\mathbf u_j^\top = \begin{bmatrix} 4/3
 
 Now the representation is distinct between these two shapes - equivariant neural network can begin to recognize local chemical geometries - distinguish arrangements for different coordination environments, even when number/species/radial distances are identical!
 
-## In MACE
+## Representing points geometrically
 
 For each atom, construct continuous density function representing distribution of neighbors
-each neighboring atom contributes localized peak $\rho_i(\mathbf r)= \sum_{j\in\mathcal N(i)} \delta(\mathbf r-\mathbf r_{ij})$, where $\delta$ is the Dirac delta function
+each neighboring atom contributes localized peak $\rho_i(\mathbf r)= \sum_{j\in\mathcal N(i)} \delta(\mathbf r-\mathbf r_{ij})$, where $\delta$ is the Dirac delta function.
 
-Conceptually - a 3D point cloud centered on atom $i$, need to compress that point cloud to fixed-size representation
+Can think of $\rho_i(\mathbf r)$ as a spatial map with a spike wherever a neighboring atom exists and 0 everywhere else.
+![344](assets/Spherical%20harmonics/file-20261222133219561.png)
+
+$\mathbf r$ is like a movable cursor that you can put anywhere in space, it's a way to see if the atom is at a particular location.
+$\mathbf r-\mathbf r_{ij}$ can be thought of as distance or displacement from a given atom $A$ (represented by index $j$, the displacement of $j$ from $i$) - difference is zero exactly when cursor is on the atom
+
+Delta function can represent an infinitely narrow spike with area of one, on a density $\rho(x)$ chart for example. Conceptually - a 3D point cloud centered on atom $i$, need to compress that point cloud to fixed-size representation.
+
+![](assets/Spherical%20harmonics/file-20261222133736205.png)
+
+Delta function has the property that:
+
+$$
+\int\delta(x-a)f(x)\thinspace dx=f(a)
+$$
+
+The delta function when integrated selects the value of another function at a location.
+
+Ex. function is $f(x)=x^2$. $\int\delta(x-2)x^2\thinspace dx=2^2=4$
+So given 3 delta functions: $\rho(x)=\delta(x-2)+\delta(x-5)+\delta(x-8)$
+We can solve as:
+
+$$
+\begin{aligned} \int\rho(x)f(x)\thinspace dx &=f(2)+f(5)+f(8) \cr &=4+25+64 \cr &=93 \end{aligned}
+$$
+
+Integral becomes a summation over atom locations.
 
 **Ordinary Fourier decomposition**: Given function $f(\theta)$, can calculate coefficients by projecting it onto the basis functions:
 
@@ -138,7 +164,7 @@ $$
 a_n= \int f(\theta)\cos(n\theta)d\theta , \quad  b_n= \int f(\theta)\sin(n\theta)d\theta
 $$
 
-Resulting coefficient says how much of each pattern exist in the original function
+Resulting coefficient says how much of each pattern exist in the original function.
 
 **Spherical harmonic decomposition**: Ue radial and angular basis functions.
 
@@ -147,3 +173,18 @@ A_{in\ell m} = \int \rho_i(\mathbf r) R_n(r) Y_\ell^m(\hat{\mathbf r}) \thinspac
 $$
 
 Think of it like how strongly atoms surrounding $i$ match a particular spatial pattern - $p_i$ where are neighboring atoms? $R$ which distance (separate term since not part of the spherical harmonics equation). $Y_\ell^m(\hat{\mathbf r})$ which angular pattern. Integrate contributions across space. Think like a 3D convolutional filter that detects particular combo of distance and direction.
+
+Substitute in definition of neighbor density:
+
+$$
+A_{in\ell m} = \int \left[ \sum_j\delta(\mathbf r-\mathbf r_{ij}) \right] R_n(r) Y_\ell^m(\hat{\mathbf r}) \thinspace d\mathbf r
+$$
+
+So now the integral over Dirac delta function just becomes replaced by a summation over fixed points, it's kind of like an indicator variable in some sense but over continuous space.
+
+$$
+\begin{aligned} A_{in\ell m} &=\int\rho_i(\mathbf r)f(\mathbf r)\thinspace d\mathbf r \cr &=\sum_j f(\mathbf r_{ij}) \cr &=\sum_j R_n(r_{ij})Y_\ell^m(\hat{\mathbf r}_{ij}) \end{aligned}
+$$
+
+This is very close to original MACE equation that we started out with. Key idea - atom's local environment can be represented by coefficients describing radial/angular structure
+
