@@ -188,3 +188,42 @@ $$
 
 This is very close to original MACE equation that we started out with. Key idea - atom's local environment can be represented by coefficients describing radial/angular structure
 
+## Neural networks
+
+Learnable part of MACE asks how to weight/combine geometric features depending on chemical environment.
+
+$$
+\boxed{ A_{i,k\ell m}^{(1)} = \sum_{j\in\mathcal N(i)} \underbrace{R_{k\ell}^{(1)}(r_{ji})}_{\text{Learned radial weights}} \underbrace{Y_\ell^m(\hat{\mathbf r}_{ji})}_{\text{Fixed angular basis}} \underbrace{W_{kz_j}^{(1)}}_{\text{Learned chemical embedding}} }
+$$
+
+Computation can be roughly traced as the following:
+
+![508](assets/Spherical%20harmonics/file-20261222140438634.png)
+A bit complicated to look at in one go, but its really just mapping 3 different inputs into neural network representations. First encode the species (element) of atom (oxygen) with a learned embedding vector, then matrix multiply $W_k$ with it. For distance, can sample radial curves and get Bessel basis (for example for 2Å, this was covered in Basics.md), and then run through MLIP to get a representation. Finally, for direction, sample angular pattern with spherical harmonics. This is just repeating the formula that was shown above basically, but then you now incorporate species and learnable radial features.
+
+For incorporating species: our original density function was $\rho_i(\mathbf r)= \sum_j\delta(\mathbf r-\mathbf r_{ij})$. We can add a species-dependent weight according to each spike: $\rho_{ik}(\mathbf r)= \sum_j\underbrace{W_k(Z_j)}_{\text{Learned weight}} \delta(\mathbf r-\mathbf r_{ij})$
+Integrating as before: $A_{ik\ell m}= \int\rho_{ik}(\mathbf r) R_{k\ell}(r) Y_\ell^m(\hat{\mathbf r}) \thinspace d\mathbf r$
+With Dirac property: $\boxed{ A_{ik\ell m}= \sum_j W_k(Z_j)R_{k\ell}(r_{ij})Y_\ell^m(\hat{\mathbf r}_{ij}) }$ we have recovered MACE expression
+
+
+Concretely walk through the architecture:
+ex. initial configuration is 1000 atoms, 50 neighbors per atom, 50,000 total edges
+Number of channels is 128, number of radial basis is 8, max $\ell$ is 2.
+
+Input: positions.shape [1000, 3] , atomic_numbers.shape [1000], edge_index.shape [2,50000]
+
+Compute relative geometry: edge_vectors.shape [50000, 3], edge_distances.shape [50000, 1]
+
+Use e3nn, library underlying MACE implementations: get Y.shape [50000, 9]
+
+Separate these components into Y0 [50,000, 1], Y1 [50,000, 3], Y2 [50,000, 5]
+
+Then calculate learned radial weights:
+``radial_features = bessel_basis(edge_distances)`` [50,000, 8]
+``radial_weights = radial_mlp(radial_feature)`` [50,000, 128, 3]
+one set of weights for each channel and angular degree in this example
+
+Chemical embedding: ``neighbor_features = embedding(atomic_numbers[neighbor])`` [50,000, 128]
+
+Combine geometric information as
+
