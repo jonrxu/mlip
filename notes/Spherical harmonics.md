@@ -203,27 +203,100 @@ A bit complicated to look at in one go, but its really just mapping 3 different 
 
 For incorporating species: our original density function was $\rho_i(\mathbf r)= \sum_j\delta(\mathbf r-\mathbf r_{ij})$. We can add a species-dependent weight according to each spike: $\rho_{ik}(\mathbf r)= \sum_j\underbrace{W_k(Z_j)}_{\text{Learned weight}} \delta(\mathbf r-\mathbf r_{ij})$
 Integrating as before: $A_{ik\ell m}= \int\rho_{ik}(\mathbf r) R_{k\ell}(r) Y_\ell^m(\hat{\mathbf r}) \thinspace d\mathbf r$
-With Dirac property: $\boxed{ A_{ik\ell m}= \sum_j W_k(Z_j)R_{k\ell}(r_{ij})Y_\ell^m(\hat{\mathbf r}_{ij}) }$ we have recovered MACE expression
+With Dirac property:
+
+$\boxed{ A_{ik\ell m}= \sum_j W_k(Z_j)R_{k\ell}(r_{ij})Y_\ell^m(\hat{\mathbf r}_{ij}) }$
+
+we have recovered MACE expression
+
+**Inputs**
+
+Given atomic positions, elements, and an input graph for atom neighbor pairs:
+- Atomic positions (Cartesian xyz), shape [1000, 3]
+- Atomic numbers, shape [1000]
+- Edge indices [2, 50000]
+
+$$
+\mathbf R= \begin{bmatrix} x_1&y_1&z_1 \cr x_2&y_2&z_2 \cr \vdots&\vdots&\vdots \cr x_N&y_N&z_N \end{bmatrix} \in\mathbb R^{N\times3}, \quad \mathbf Z= \begin{bmatrix} Z_1\\Z_2\\\vdots\\Z_N \end{bmatrix} \in\mathbb N^N, \quad \mathcal E= \begin{bmatrix} i_1&i_2&\cdots&i_E\\ j_1&j_2&\cdots&j_E \end{bmatrix} \in\mathbb N^{2\times E}
+$$
+
+(Right off the bat here, if you want to do speed optimizations, you can look at coarse-graining methods, which modify the inputs so as to not encode every single atom directly but rather higher-level representations that may be more efficient. Maybe there can be some learned mechanism for condensation as well.)
+
+**Compute relative geometry**
+
+For each directed edge $e = (i,j)$, compute 3 quantities:
+- Displacement vector $\mathbf r_{ij}=\mathbf r_j-\mathbf r_i$, $\mathbf D\in\mathbb R^{E\times3}$, shape [50,000, 3]
+- Distance: $r_{ij}=\Vert\mathbf r_{ij}\Vert_2$, $\mathbf d\in\mathbb R^{E\times1}$, shape [50,000, 1]
+- Unit direction: $\hat{\mathbf r}_{ij} = \frac{\mathbf r_{ij}}{r_{ij}}$, $\hat{\mathbf D}\in\mathbb R^{E\times3}$, shape [50,000, 3]
+(Roughly, how far away + in what direction is neighbor)
+
+**Calculate spherical harmonics**
+
+Evaluate spherical harmonics using normalized direction: $Y_{e\ell m} = Y_\ell^m(\hat{\mathbf r}_{ij})$ - each angular degree produces 2$\ell + 1$ components
+- Degree 0: $\mathbf Y_e^{(0)}= \begin{bmatrix}1\end{bmatrix}$, $\mathbf Y^{(0)}\in\mathbb R^{E\times1}$ (useful for elemental information)
+- Degree 1: using component normalization, $\mathbf Y_e^{(1)} = \sqrt3 \begin{bmatrix} x&y&z \end{bmatrix}$, $\mathbf Y^{(1)}\in\mathbb R^{E\times3}$
+- Degree 2: using e3nn's component ordering,
+
+$$
+\mathbf Y_e^{(2)} = \begin{bmatrix} \sqrt{15}xz \cr \sqrt{15}xy \cr \frac{\sqrt5}{2}(3y^2-1) \cr \sqrt{15}yz \cr \frac{\sqrt{15}}{2}(z^2-x^2) \end{bmatrix}^{\negthinspace\top}, \quad \mathbf Y^{(2)}\in\mathbb R^{E\times5}
+$$
+
+Notice $xz, xy, yz$ all present, plus some of the squared terms.
+
+Concatenate all the degrees: $\mathbf Y= \left[ \mathbf Y^{(0)} \mkern5mu\middle|\mkern5mu \mathbf Y^{(1)} \mkern5mu\middle|\mkern5mu \mathbf Y^{(2)} \right]$
+Total number of angular components is 9, so final representation of spherical harmonics is: $\mathbf Y\in\mathbb R^{50000\times9}$
+
+**Calculate learned radial weights**
+
+First, we can evaluate distances using radial basis functions, specifically in the case of MACE eight Bessel basis functions. Given: $0<r_{ij}<r_c$ (cutoff radius), we have:
+
+$$
+b_n(r_{ij})= \sqrt{\frac{2}{r_c}} \frac{\sin\left(\frac{n\pi}{r_c}r_{ij}\right)} {r_{ij}}
+$$
+
+(Note also smooth cutoff envelope can be applied too.)
+
+Visualization of the 8 Bessel basis functions (assuming 5Å is the cutoff)
+
+![](assets/Spherical%20harmonics/file-20261222152543974.png)
 
 
-Concretely walk through the architecture:
-ex. initial configuration is 1000 atoms, 50 neighbors per atom, 50,000 total edges
-Number of channels is 128, number of radial basis is 8, max $\ell$ is 2.
+Resulting representation is $\mathbf b_e= \begin{bmatrix} b_1(r_{ij}) \cr b_2(r_{ij}) \cr \vdots \cr b_8(r_{ij}) \end{bmatrix} \in\mathbb R^8, \quad \mathbf B\in\mathbb R^{50000\times8}$
+(Think this is distance representation still basically unchanged, just represented with 8 numbers instead of 1 now).
 
-Input: positions.shape [1000, 3] , atomic_numbers.shape [1000], edge_index.shape [2,50000]
+Now transform with MLP to go from the radial features to a learned radial weight for each combination of channel $k$ and angular degree $\ell$. There are 128 channels per atom, and 3 angular degrees as stated above.
 
-Compute relative geometry: edge_vectors.shape [50000, 3], edge_distances.shape [50000, 1]
+Example architecture (8 -> 64 -> 64 -> 384 (128 x 3)):
 
-Use e3nn, library underlying MACE implementations: get Y.shape [50000, 9]
+$$
+\begin{aligned} \mathbf h_1&=\operatorname{SiLU}(\mathbf W_1\mathbf b_e+\mathbf b_1') \cr \mathbf h_2&=\operatorname{SiLU}(\mathbf W_2\mathbf h_1+\mathbf b_2') \cr \mathbf o_e&=\mathbf W_3\mathbf h_2+\mathbf b_3' \end{aligned}
+$$
 
-Separate these components into Y0 [50,000, 1], Y1 [50,000, 3], Y2 [50,000, 5]
+Resulting output is:
 
-Then calculate learned radial weights:
-``radial_features = bessel_basis(edge_distances)`` [50,000, 8]
-``radial_weights = radial_mlp(radial_feature)`` [50,000, 128, 3]
-one set of weights for each channel and angular degree in this example
+$$
+\mathbf R_e= \begin{bmatrix} R_{1,0}&R_{1,1}&R_{1,2} \cr R_{2,0}&R_{2,1}&R_{2,2} \cr \vdots&\vdots&\vdots \cr R_{128,0}&R_{128,1}&R_{128,2} \end{bmatrix}
+$$
 
-Chemical embedding: ``neighbor_features = embedding(atomic_numbers[neighbor])`` [50,000, 128]
+For all edges, we have: $R_{ek\ell}=R_{k\ell}(r_{ij}) \in\mathbb R^{50000\times128\times3}$
+Now radial basis index $n$ has been absorbed into learned MLP transformation
 
-Combine geometric information as
+**Chemical embeddings**
+
+Learnable embedding matrix representing elemental identities, $\mathbf W^{\text{emb}}\in\mathbb R^{S\times K}$, where $S$ is the number of element entries in embedding table, $K$ is embedding length. For each neighboring atom $j$, retrieve corresponding embedding using atomic number $Z_j$.
+
+$$
+H_{ek}=W^{\text{emb}}_{Z_j,k}
+$$
+
+Here, just think of $H$ as this big matrix representing all the element embeddings for every single one of the neighbors associated with each edge. Precisely, for an edge $e = (i,j)$, $H_{ek} = h_{jk}$. For a single edge, meaning for a single neighbor atom, we have:
+
+$$
+\mathbf h_e= \begin{bmatrix} W_{1Z_j}&W_{2Z_j}&\cdots&W_{128,Z_j} \end{bmatrix}
+$$
+
+(One row here represents one element embedding pertaining to that specific edge.) For all edges, then, we have: $\mathbf H\in\mathbb R^{50000\times128}$
+
+At this point, now we have all 3 representations for chemical species $H_{ek}$ [50,000, 128], distance $R_{ek\ell}$, [50,000, 128, 3], and direction $Y_{e\ell m}$ [50,000, 9]. (Lmao how they all have different dimensions now. Just from pure dimension sizing alone, it seems distance is the most important determining factor for the representation, which seems broadly speaking correct in relative terms.)
+
 
