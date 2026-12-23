@@ -124,6 +124,7 @@ The additional $B$ term in the softmax equation is a geometry-dependent attentio
 $$
 B_{ij}=R_{ij}+C_{ij}
 $$
+
 So attention score can be decomposed to feature similarity $q_i^\top k_j$, distance/locality $R_{ij}$, and directional interaction $C_{ij}$. 
 
 First term is **standard self-attention**, where you have your query and key weight matrices $W_Q, W_K$ and you compute your queries and keys for each atom like so $q_i=W_Qh_i$, $k_j=W_Kh_j$ before computing dot product $s_{ij}^{\text{content}}=q_i^\top k_j$. This is χ₀ form of message passing - instead of doing direct message passing among atoms in the vicinity, just do standard attention with dot products between pairwise atom representations, taking into account the representation already contains information like location and identity and such (although simplified).
@@ -197,7 +198,76 @@ To summarize the 3 forms of attention being used:
 These 3 scalars are then combined before applying softmax, and then deriving the new atom embedding: $a_{ij}=\mathrm{softmax}_ j(s_{ij})$, $h_i'=\sum_j a_{ij}v_j$
 Quite elegant in my view. Much cleaner than the messiness of explicit equivariance.
 
+#### Directional values
 
+Conventional attention layer will compute $o_i=\sum_j a_{ij}v_j$ with $a_{ij}$ as attention weight.
 
+Even if attention weights do capture geometric information, the value vectors may not actually transfer the relative directional information (since attention only acts as a scalar weight). Therefore, we can augment short-range attention head with an additional geometric moment
 
+$$
+\mathbf d_i=\sum_j a_{ij}p(\mathbf r_{ij})
+$$
+
+where $p$ contains all 19 Cartesian monomials of deg. 1 thru 3.
+ex. degree 1 components $[x,y,z]$, degree 2 components: $[x^2,y^2,z^2,xy,xz,yz]$, degree 3 components: $[x^3,y^3,z^3,x^2y,x^2z,xy^2,y^2z,xz^2,yz^2,xyz]$
+Can think of it as roughly direction (1st moment), shape (2nd moment), and then higher-order
+
+Final attention output is $o_i= \sum_j a_{ij}v_j + W_d\sum_j a_{ij}p(\mathbf r_{ij})$. The attention weights are now explicitly contributing distance information, such that the neural net can distinguish these two environments. Higher-degree monomials allow it to capture more complicated geometric arrangements, including cases where the first-degree contributions cancel.
+
+My question: why not do a weighted sum of value vectors multiplied by displacement polynomial features? That is to say, why are these separate terms rather than weighted term of the value vector? Because $W_d$ is linear, it can be rewritten as: $h_i'=\sum_j a_{ij} \left[v_j+W_d\mathbf p(\mathbf r_{ij})\right]$, so each message has two additive contributions (learned representation of neighbor atom + explicit geometric representation to atom). My take: $h_i'=\sum_j a_{ij} \left[v_j\odot W_d\mathbf p(\mathbf r_{ij})\right]$ - geometry directly modulates information transmitted by each neighboring atom. This preserves some information like which atom is located in which direction. One argument against this is just computational efficiency:
+
+$$
+W_d\sum_j a_{ij}\mathbf p(\mathbf r_{ij})
+$$
+
+Here you only apply the learned projection once per *atom*, i.e. after having summed over all geometric features. Now under multiplicative approach, we instead need to multiply the learned projection per *edge*, since each neighboring atom has a different value vector $v_j$:
+
+$$
+\sum_j a_{ij} \left[v_j\odot W_d\mathbf p(\mathbf r_{ij})\right]
+$$
+
+So roughly 50x more projection computation, assuming each atom has around 50 neighbors. So while χ₀ uses multiplicative chemistry-geometry coupling in attention score (mapping the relationships between atoms), does not use it in value pathway (might arguably be more important? but who knows..)
+
+#### Learning locality
+
+Divide attention heads in every layer into 2 groups:
+- Short range - 12 head count (teacher) with max cutoff 6Å
+- LR - 12 head count, with max cutoff 30Å for non-periodic systems
+
+Each group within each layer has its own learnable cutoff and envelope parameters, all cutoffs initialized at 5Å. After training, different layers can specialize with different spatial receptive fields (similar to how MoE works in general with LLMs!) - learned cutoff radius does not consistently increase as network depth increases. Some early layer can specialize in LR communication, later layers go back to local interactions.
+![](assets/Transformers/Screenshot%202026-12-23%20at%201.28.39%20PM.png)
+Highlighted (in black circles) shown below with different cutoffs. **Note**: all 12 heads within each group share the same learnable cutoff envelope $(r_c,\alpha,\beta)$!!
+![](assets/Transformers/Screenshot%202026-12-23%20at%201.29.03%20PM.png)
+
+Previous work with AllScAIP used two separate attention stages, first local neighborhood attention for a given atom, and then global all-to-all attention (expensive step, scales N^2 as N grows). χ₀ applies attention across both spatial ranges, not exactly global, but one that is short range and one that is longer range, and then concatenates these together before moving on further through the neural net.
+
+Cutoffs are learned per layer/head group during training - but then frozen during conservative fine-tuning. The attention weights are input dependent but the receptive field stays fixed and doesn't dynamically change for different atoms (room for optimizations like what BranchIP was doing).
+
+Would be cool to do some further interpretability work on this neural network!
+
+#### Physical properties
+Still preserves certain physical inductive biases:
+- Translation invariance (use relative displacement vectors): $\mathbf r_{ij}=\mathbf r_j-\mathbf r_i$
+- Permutation symmetry - no sequential ordering to atoms (atom vectors might as well be random)
+- Energy extensivity - atom energy contributions summed $E=\sum_i E_i$ (apply energy normalization transformations before summation to preserve this)
+- Energy conserving forces $\mathbf F_i=-\frac{\partial E}{\partial\mathbf r_i}$
+- Smooth interactions - cutoff envelopes smoothly suppress interactions near spatial boundary
+- Periodic boundary conditions - incorporate periodic lattice images into geometric attention bias using log-sum-exp aggregation: $B_{ij} = \log\sum_L \exp(R_{ijL}+C_{ijL})$
+	- Periodic lattice images - virtual copies of atoms for simulating infinitely repeating material - means an atom and its copy can both be in another atom's cutoff radius
+	- Therefore each image has its own geometric bias $R_{ijL} + C_{ijL}$, where $L$ indexes periodic lattice translations
+	- All periodic images should add together in attention-weight space
+
+Non-periodic system: $s_{ij}=q_i^\top k_j+R_{ij}+C_{ij}$
+Periodic system: $s_{ij}=q_i^\top k_j+ \log\sum_L\exp(R_{ijL}+C_{ijL})$
+
+$$
+e^{s_{ij}} = \underbrace{e^{q_i^\top k_j}}_{\text{Shared content}} \underbrace{\sum_L e^{R_{ijL}+C_{ijL}}}_{\text{Multiple geometric contributions}}
+$$
+
+Perhaps another reason why it is more efficient to do additive contributions vs multiplicative
+
+What about rotational equivariance? It is learned approximately. In training, every atomic config does a uniformly random 3D rotation - all the coordinates, forces, stresses, etc., rotated consistently. So across its training run, model will see different orientations and learn to ignore it when predicting energy.
+
+![427](assets/Transformers/Screenshot%202026-12-23%20at%201.47.00%20PM.png)
+Cosine similarity between aligned forces produced from rotated configurations - as training increases, get better consistency (smaller models have better rotational consistency!! since exposed to more training examples - for same compute)
 
