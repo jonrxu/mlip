@@ -99,3 +99,105 @@ $$
 where $\sigma$ is SiLU. Resulting dimension is $d$, the Transformer's hidden dimension. Varies depending on the size of the model, Teacher is 2048, large 1280, medium 1024, small 768.
 
 This is the key architectural divergence from MACE: whereas MACE would preserve mathematical distinction between scalars, vectors, higher-order tensors, χ₀ just mashes everything together into a conventional feature vector and applies unconstrained MLP. The idea is that the transformer will take this representation and figure out how to work with it (it has the atomic structure embedded in the representation, that's all it needs).
+
+In MACE, we had irreps - the neural net is constrained to manipulate representations according to laws of rotation and reflections. Vector feature must satisfy $h(Q\mathbf R)=Qh(\mathbf R)$, or it is considered to violate rotational equivariance. χ₀ is a bet that relaxing this constraint gives you more computational flexibility that outweighs the loss in inductive bias.
+
+#### Geometry-aware self-attention
+
+Ordinary Transformer attention is $\mathrm{Attention}(Q,K,V) = \mathrm{softmax} \left( \frac{QK^\top}{\sqrt{d_k}} \right)V$
+Really most of the work being done is just the $QK^\top$ term, i.e. finding the relationships between pairs of tokens (or atoms). χ₀ instead uses:
+
+$$
+\mathrm{softmax} \left[ QK^\top+B(\mathbf r/r_c,A) \right]V
+$$
+
+queries and keys also receive per-head RMS normalization, so that attention focuses on how well key/query match, not taking into account raw magnitudes.
+
+$$
+\mathrm{RMSNorm}(x)= \gamma\odot\frac{x}{\sqrt{\mathrm{mean}(x^2)+\epsilon}}
+$$
+
+where $\gamma$ is learnable scaling weights and $\epsilon$ is tiny constant to prevent div. by 0
+
+The additional $B$ term in the softmax equation is a geometry-dependent attention bias, rewarding **proximity** and **interaction**. For non-periodic system, equations can be simplified to:
+
+$$
+B_{ij}=R_{ij}+C_{ij}
+$$
+So attention score can be decomposed to feature similarity $q_i^\top k_j$, distance/locality $R_{ij}$, and directional interaction $C_{ij}$. 
+
+First term is **standard self-attention**, where you have your query and key weight matrices $W_Q, W_K$ and you compute your queries and keys for each atom like so $q_i=W_Qh_i$, $k_j=W_Kh_j$ before computing dot product $s_{ij}^{\text{content}}=q_i^\top k_j$. This is χ₀ form of message passing - instead of doing direct message passing among atoms in the vicinity, just do standard attention with dot products between pairwise atom representations, taking into account the representation already contains information like location and identity and such (although simplified).
+
+But we also need to correct for an **explicit spatial locality bias**, because the representation alone is probably not sufficient. So the second term adds in:
+
+$$
+R_{ij}= m\left[ 1-\varepsilon\left(\frac{d_{ij}}{r_c}\right) \right]
+$$
+
+where $\varepsilon(x)=(1-x^\alpha)^\beta$ and $m=-23$ arbitrarily by the paper. Same kind of cutoff formula as before. Intuitively, at very small distances, $d_{ij}$ is very small, so $\varepsilon(0)=1$, therefore $R_{ij}=0$. Near cutoff, $\varepsilon(1)=0$, so $R_{ij}=-23$. After exponentiation in softmax, $e^{-23}\approx10^{-10}$, so the interaction is extremely suppressed (basically zero). This highly rewards elements that are close by and penalizes atoms that approach or beyond cutoff.
+
+Implementation also includes an additional tapering function $t(d_{ij})$ that multiplies two of the terms: $s_{ij}= \underbrace{t(d_{ij})q_i^\top k_j}_ {\text{Tapered content}} + R_{ij} + \underbrace{t(d_{ij})C_{ij}}_ {\text{Tapered gate}}$. The taper activates during final 0.5Å, such that the contribution goes to zero quickly, and at the cutoff it is exactly zero. This ensures that learned content and geometric interactions fade smoothly as atoms leave neighborhood - this makes sense, most attention scores must be zero or you would have way too much influence of other atoms on any given atom. Paper also smoothly clamps both terms to [-10, 10].
+
+The third term is **radial-angular gate**.
+
+$$
+C_{ij}= \sum_{\rho,\alpha} u_i^{\rho\alpha} w_j^{\rho\alpha} \phi_\rho(d_{ij}) Y_\alpha(\hat{\mathbf r}_{ij}), \qquad u_i=W_uh_i,\quad w_j=W_wh_j
+$$
+
+Just an observation, this is why the per-atom embedding is so important and central to the paper, because all these attention-based mechanisms require comparing between *atoms*, not edges. So if your atom embedding is not good enough, then you won't be able to do all these advanced functions to determine things like radial information. Another way of saying this is that doing attention over atoms may be more efficient than an edge-based computation method. The exception to this rule is the second term, which includes explicit edge distances between pairs of atoms, and part of the third term.
+
+Authors expand displacement using four Gaussian radial basis functions, and real harmonic features through degree $\ell=3$. Since (3+1)^2 = 16 harmonic features for $\ell=3$, then there are 4x16 = 64 geometric basis functions per short-range attention head.
+
+![499](assets/Transformers/file-20261223114612684.png)
+
+Why do we need more radial basis functions when we already had 128 from before? The original 128 corresponded to *per-atom* embeddings, we summed over all the neighbors and encoded each distance using 128 functions before aggregating. The resulting embedding describes overall radial distribution surrounding the atom, but not the explicit per-neighbor distance information. So one way of saying it is that it describes how "busy" the atom's immediate environment is.
+
+Now we have a different problem focused on attention, or specific atom-to-atom interactions. Need to figure out information about the specific pair, so the overall "busyness" of each atom is not informative enough (ex. a very busy atom can be compared with a single neighbor atom of interest).
+
+More precisely, the formula can be written as:
+
+$$
+C_{ij}= \sum_{\rho=1}^{4} \sum_{\alpha=1}^{16} u_i^{\rho\alpha} w_j^{\rho\alpha} \phi_\rho(d_{ij}) Y_\alpha(\hat{\mathbf r}_{ij})
+$$
+
+where $\rho$ indexes the 4 Gaussian radial basis functions, $\alpha$ indexes 16 spherical harmonic components up to $\ell=3$. Importantly, $\alpha$ corresponds to the spherical harmonic component, not angular degrees, so $Y_\alpha$ outputs a scalar, not a vector as before with $\mathbf Y(\hat{\mathbf r}_ {ij})$.
+
+$u_i$ and $w_j$ are learned 64-dim linear projections of the 4096-dim atom embeddings, but reshaped into a 4x16 matrix as shown:
+
+$$
+\underbrace{W_u}_{64\times2048} \underbrace{h_i}_{2048\times1} = \underbrace{u_i}_{64\times1} = \begin{bmatrix} 0.21&0.53&0.17&\cdots&0.82 \cr 0.34&0.12&0.61&\cdots&0.45 \cr 0.71&0.44&0.29&\cdots&0.13 \cr 0.18&0.93&0.56&\cdots&0.72 \end{bmatrix}
+$$
+
+Each entry now corresponds to a particular radial-angular basis combination ($\rho$, $\alpha$). So one intuitive way of viewing the dimensions is to first construct geometric features using an outer product between the radial basis functions and spherical harmonics, as follows:
+
+$$
+G_{ij}= \underbrace{\boldsymbol\phi(d_{ij})}_{4\times1} \underbrace{\mathbf Y(\hat{\mathbf r}_{ij})^\top}_{1\times16}, \qquad G_{ij}\in\mathbb R^{4\times16}
+$$
+
+Then perform element-wise multiplication and sum everything. ``C_ij = ($u_i * w_j * G$).sum()``
+
+Conceptually, it still feels like attention, because you are still kind of taking the dot product of a query and key vector (it's from different learned weight matrices but the underlying idea is the same), but now you are incorporating in additional terms that weights the distance and incorporates spherical harmonic components representing direction.
+
+Standard attention content score: $s_{ij}=\sum_{d=1}^{128}q_{id}k_{jd}$
+
+Geometric attention gate: $C_{ij}= \sum_{d=1}^{64} u_{id}w_{jd} \underbrace{G_{ij,d}}_ {\text{Geometric weight}}$
+
+If you compare the overall equation for the radial angular gate with the equation from MACE, they look remarkably similar (both incorporating distance via radial basis functions and direction via spherical harmonics):
+
+$$
+A_{ik\ell m} = \sum_j R_{k\ell}(r_{ij}) Y_\ell^m(\hat{\mathbf r}_{ij}) W_{kz_j},
+\qquad C_{ij} = \sum_{\rho,\alpha} u_i^{\rho\alpha} w_j^{\rho\alpha} \phi_\rho(r_{ij}) Y_\alpha(\hat{\mathbf r}_{ij})
+$$
+
+To summarize the 3 forms of attention being used:
+- Content-based attention - uses learned atom representations detailing chemical & environmental characteristics and standard 128-dim attention to ask *how relevant* are two atoms
+- Radial cutoff bias - explicitly uses interatomic distance to enforce spatial locality and ask whether atoms are close enough for their interactions to matter (does not incorporate LR electrostatics)
+- Radial-angular geometric gate - uses separate learned projections + 4 new Gaussian radial basis functions + 16 angular copmonents, to perform weighted 64-dim dot product - applies only to short range attention heads - given identities and environments of atoms, does relative distance and orientation favor interaction?
+
+These 3 scalars are then combined before applying softmax, and then deriving the new atom embedding: $a_{ij}=\mathrm{softmax}_ j(s_{ij})$, $h_i'=\sum_j a_{ij}v_j$
+Quite elegant in my view. Much cleaner than the messiness of explicit equivariance.
+
+
+
+
+
