@@ -271,3 +271,64 @@ What about rotational equivariance? It is learned approximately. In training, ev
 ![427](assets/Transformers/Screenshot%202026-12-23%20at%201.47.00%20PM.png)
 Cosine similarity between aligned forces produced from rotated configurations - as training increases, get better consistency (smaller models have better rotational consistency!! since exposed to more training examples - for same compute)
 
+## Training
+
+#### Direct force prediction
+First train directly on energies, forces, stresses
+
+Neural network directly outputs forces on each atom: $\hat{\mathbf F}=f_\theta(\mathbf R,\mathbf Z)$
+
+From there, calculate loss against ground truth forces: $\mathcal L=\Vert\hat{\mathbf F}-\mathbf F_{\mathrm{true}}\Vert^2$
+
+Then backprop to update model params accordingly (standard stuff): $\frac{\partial\mathcal L}{\partial\theta}$
+
+#### Conservative fine-tuning
+
+Forces are negative gradient of energy w.r.t atom positions: $\hat{\mathbf F}=-\frac{\partial E_\theta}{\partial\mathbf R}$
+
+So force loss can be written as: $\mathcal L= \left\Vert -\frac{\partial E_\theta}{\partial\mathbf R} -\mathbf F_{\mathrm{true}} \right\Vert^2$
+
+But need to differentiate this loss w.r.t. model params, so it becomes a 2nd derivative:
+
+$$
+\frac{\partial}{\partial\theta} \left(\frac{\partial E_\theta}{\partial\mathbf R}\right) = \frac{\partial^2 E_\theta} {\partial\theta\thinspace\partial\mathbf R}
+$$
+
+This means that direct force training has a significant advantage in computational cost and memory requirements, at the cost of conservative forces. So it makes sense to first learn through direct force pretraining to understand useful atomic representations cheaply, before doing "conservative fine-tuning" where you derive forces from energy to correct/enforce physical consistency. Interestingly it is this second part that although has much less training data that still uses up most of the compute (~8000 vs ~7000 GPU-hours)
+
+#### Scaling laws
+
+Paper also includes Chinchilla-style scaling experiments - given fixed computational budget should you train larger model on fewer atoms, or smaller model on more atoms? vis a vis the graph above showing multiple lines in increasingly darker gradient
+
+Paper approximates direct pretraining compute: $C\approx6ND$, where $N$ is # of active model params and $D$ is number of atoms processed during training
+
+For gradient-based conservative training, estimate $C\approx12ND$ (this intuitively makes sense, doing same number of params + data cost twice as much for conservative training)
+
+![](assets/Transformers/Screenshot%202026-12-23%20at%202.03.25%20PM.png)
+Sweep from 72 million to 3.3 billion params - at target pretraining budget, fitted optimal model size depends on chemistry (molecules / all data / periodic systems). Ultimately chose a 1.62B param teacher.
+
+Also for training data, some molecular subsets require 10x as many training steps as bulk crystal subsets to achieve targeted error - training data diversity (!) more important than just pure quantity. Data-mixture science is just as important in MLIPs as in LLMs (obviously!)
+
+#### Computational efficiency
+
+Existing equivariant graph architectures do not run efficiently on GPU hardware, which is well suited for dense matrix multiplication and not good for graphs, irregular memory access, etc.
+![346](assets/Transformers/Screenshot%202026-12-23%20at%202.07.03%20PM.png)
+Hardware utilization (Model FLOPs Utilization or MFU) is **much** higher on B300 hardware vs. UMA/Nitro -> authors claim up to 50x hardware utilization improvement - this is really good!!
+
+Model optimized for mostly dense Transformer operations - geometry specific computations done with fused GPU kernels - more to read on this!!
+
+Also found a way to decompose FP32 activations into 3 BF16 components: $x\approx x_h+x_l+x_u$. Idea is that if you do multiple BF16 tensor-core computations, it can be a proxy for 1 FP32 calculation. $Wx\approx Wx_h+Wx_l+Wx_u$ Similar story for attention dot products. Allows for high throughput tensor cores to be used while recovering ~FP32 force accuracy.
+
+Architecture + GPU implementation co-design!
+
+For overcoming the limitation of exploding quadratic complexity, they do optimizations on attention. Small systems get dense all-pairs attention, large systems get spatially blocked sparse attention $O(N)$ at fixed density and cutoff, and for very large systems, spatial domain decomposition across multiple GPUs. Since the attention strictly goes to 0 beyond learned cutoff, computation can be artificially restricted to spatial region - and atoms far enough apart don't need direct attention-score evaluation. So this approximately can recover linear scaling - assuming fixed interaction range, bounded local density. Remaining question, how to handle LR effects? Is this implicitly encoded in the neural net? Seems like it would be, but is it effective? Water density seems to be OK.
+
+I'm wondering based on the work of BranchIP and others if this can be improved further or learned automatically, like dynamic attention or selective attention combined with some recurrent state, similar to the work done by Cartesia AI (see recent paper [Ark](https://arxiv.org/abs/2612.06276v1)).
+
+For the billion atom simulation, they needed 72 GB300s or a full NVL72 rack, running 14 million atoms per GPU (crazy...), using their water-specialized small χ₀, trained with on-policy distillation where student generates water and teacher can label it (many of the most important ideas in LLMs carry over well to this! surprising and satisfying!)
+
+![](assets/Transformers/Screenshot%202026-12-23%20at%202.24.16%20PM.png)
+
+Still remaining challenge is whether temporal efficiency is good enough or not. This is arguably the main problem that algorithms + architecture should attack.
+
+In particular, the main (algorithmic) bottleneck seems to be $O(Nd^2L)$, where $N$ is # of atoms, $d$ is hidden dimension, and $L$ is # of layers (this is accounting for removing most pairwise attention costs). For large hidden dimensions, this can still blow up for very large sims. Now the question is whether you need all 1 million tokens or can you drastically simplify them. Developing a multi-scale architecture seems top priority.
