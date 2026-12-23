@@ -345,3 +345,89 @@ $$
 $$
 
 So now representation is aligned with what MACE uses for next step.
+
+## Rotations
+
+What happens to representations when you physically rotate the molecule (say 90 degrees counterclockwise)?
+**Degree 0** - scalar - nothing changes
+**Degree 1** - vector - use rotation matrix
+
+$$
+Q= \begin{bmatrix} 0&-1&0 \cr 1&0&0 \cr 0&0&1 \end{bmatrix}
+$$
+
+$$
+\begin{bmatrix} x' \cr y' \cr z' \end{bmatrix} = \begin{bmatrix} 0&-1&0 \cr 1&0&0 \cr 0&0&1 \end{bmatrix} \begin{bmatrix} x \cr y \cr z \end{bmatrix} = \begin{bmatrix} -y \cr x \cr z \end{bmatrix}
+$$
+
+Irreducible representation - need all 3 components together to handle every possible 3D rotation
+
+**Degree 2** - 5 spherical harmonic functions
+Ignoring normalization constants:
+
+$$
+h^{(2)}= \begin{bmatrix} xy \cr xz \cr yz \cr x^2-y^2 \cr 2z^2-x^2-y^2 \end{bmatrix}
+$$
+
+Suppose rotation of 45 deg. about z-axis
+New coordinates are
+
+$$
+x'=\frac{x-y}{\sqrt2}, \quad y'=\frac{x+y}{\sqrt2}
+$$
+
+Spherical harmonic component $xy$:
+
+$$
+\begin{aligned} x'y' &=\frac{x-y}{\sqrt2}\frac{x+y}{\sqrt2} \cr &=\frac{x^2-y^2}{2} \end{aligned}
+$$
+
+First spherical harmonic pattern has transformed into 4th spherical harmonic pattern (besides constants)! Five degree-2 components "mix" among themselves - also need all 5 to describe transformation - using 5x5 rotation matrix.
+
+$$
+Y_\ell(Q\mathbf u) = D^{(\ell)}(Q)Y_\ell(\mathbf u)
+$$
+
+$Q$ says how to rotate physical coordinates, whereas $D^{(\ell)}(Q)$ says how to rotate corresponding features. All n x n, where n is the feature dimensions. These matrices are called **Wigner D matrices**.
+
+**Rotational equivariance**
+
+This irreducible property constrains what operations we can perform. Given vector feature $\mathbf v=(x,y,z)$, applying arbitrary nonlinear activation per component $[\operatorname{ReLU}(x), \operatorname{ReLU}(y), \operatorname{ReLU}(z)]$ will break up rotational equivariance.
+
+For a quick example, imagine an atom with two vector channels, each containing 3 spatial components:
+
+$$
+H= \begin{bmatrix} x_1&y_1&z_1 \cr x_2&y_2&z_2 \end{bmatrix}
+$$
+
+Want to say transform these two vectors into a single vector (or just generally to allow different learned channels to exchange information with one another).
+
+Standard neural net approach: flatten all numbers into a single vector and apply single linear layer. Neural net will learn an arbitrary weight matrix with 18 learnable parameters:
+
+$$
+\begin{bmatrix} x' \cr y' \cr z' \end{bmatrix} = \begin{bmatrix} w_1&w_2&w_3&w_4&w_5&w_6 \cr w_7&w_8&w_9&w_{10}&w_{11}&w_{12} \cr w_{13}&w_{14}&w_{15}&w_{16}&w_{17}&w_{18} \end{bmatrix} \begin{bmatrix} x_1 \cr y_1 \cr z_1 \cr x_2 \cr y_2 \cr z_2 \end{bmatrix}
+$$
+
+Network in particular is free to combine x, y, z coords however it wants - no inherent understanding of these numbers representing spatial coordinates.
+
+Equivariant linear layer - impose specific structure of weight matrix, with only 2 learnable parameters $a$ and $b$.
+
+$$
+\begin{bmatrix} x' \cr y' \cr z' \end{bmatrix} = \begin{bmatrix} \color{blue}{a}&0&0&\color{red}{b}&0&0 \cr 0&\color{blue}{a}&0&0&\color{red}{b}&0 \cr 0&0&\color{blue}{a}&0&0&\color{red}{b} \end{bmatrix} \begin{bmatrix} x_1 \cr y_1 \cr z_1 \cr x_2 \cr y_2 \cr z_2 \end{bmatrix}
+$$
+
+Expanding it out:
+
+$$
+\begin{aligned} x'&=ax_1+bx_2 \cr y'&=ay_1+by_2 \cr z'&=az_1+bz_2 \end{aligned}
+$$
+
+Notably, we don't mix x,y,z coords with one another
+
+
+
+Instead you can use scalar gate $\mathbf v'=\sigma(s)\mathbf v$, or like so:
+
+$$\mathbf v_{\text{out}} =a\mathbf v_1+b\mathbf v_2= \begin{bmatrix} ax_1+bx_2\\ ay_1+by_2\\ az_1+bz_2 \end{bmatrix}$$
+
+Such that the rotation still transforms result correctly. Similarly you can mix 128 vector channels using learned weight matrix, given that you do the same channel mixing for all 3 spatial components. Why is it necessary to have shared weights? Because if you scaled the second coordinate different from the first coordinate, doing a rotation could change the magnitude of predicted physical quantities.
