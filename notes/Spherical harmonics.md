@@ -299,4 +299,49 @@ $$
 
 At this point, now we have all 3 representations for chemical species $H_{ek}$ [50,000, 128], distance $R_{ek\ell}$, [50,000, 128, 3], and direction $Y_{e\ell m}$ [50,000, 9]. (Lmao how they all have different dimensions now. Just from pure dimension sizing alone, it seems distance is the most important determining factor for the representation, which seems broadly speaking correct in relative terms.)
 
+**Combine chemical + geometric information**
 
+For each edge/channel/angular degree/component, compute:
+
+$$
+\boxed{ M_{ek\ell m} = \underbrace{H_{ek}}_{\text{Species}} \underbrace{R_{ek\ell}}_{\text{Distance}} \underbrace{Y_{e\ell m}}_{\text{Direction}} }
+$$
+
+$M$ is the edge message.
+First, combine species and radial weights:
+
+$$
+P_{ek\ell}=H_{ek}R_{ek\ell}
+$$
+
+This is just element-wise multiplication between each specie embedding value and the 3 radial distance values, such that $\underbrace{[50000,128,1]}_{\mathbf H} \times \underbrace{[50000,128,3]}_{\mathbf R}$ and $\mathbf P\in\mathbb R^{50000\times128\times3}$
+
+Next, multiply by spherical harmonics. For fixed degree $\ell$, $M^{(\ell)}_{ekm} = P_{ek\ell}Y^{(\ell)}_{em}$
+For single edge, this is outer product between 128 channel weights and the $2\ell + 1$ angular components. (outer product = multiply every element in first vector by element in second vector)
+
+$$
+\mathbf M_e^{(\ell)} = \begin{bmatrix} P_{e1\ell} \cr P_{e2\ell} \cr \vdots \cr P_{e128\ell} \end{bmatrix} \begin{bmatrix} Y_{\ell,-\ell}&\cdots&Y_{\ell,\ell} \end{bmatrix}
+$$
+
+As example, for $\ell = 0$, chemical-radial weights are fixed as [E, 128, 1], angular features are [E,1,1], so for each edge, we would multiply each of the 128 numbers by the value of $Y_0$. For $\ell=1$, we would multiply each of 128 numbers by each of the 3 spherical harmonic components, produces 128 x 3 = 384 value per edge. For $\ell = 2$, multiply 128 chemical-radial weights by each of the 5 spherical harmonic components, makes 128 x 5 = 640 values per edge.
+
+Concatenating all degrees gives: $\mathbf M= \left[ \mathbf M^{(0)} \mkern5mu\middle|\mkern5mu \mathbf M^{(1)} \mkern5mu\middle|\mkern5mu \mathbf M^{(2)} \right]$, $\mathbf M\in\mathbb R^{50000\times128\times9}$
+- now each directed edge has 1,152 features that integrates the chemical identity, distance, and direction of neighboring atom
+
+**Aggregate over neighboring atoms**
+
+Sum messages associated with same central atom $i$ (receiver)
+
+$$
+A_{ik\ell m}^{(1)} = \sum_{j\in\mathcal N(i)} M_{(i,j)k\ell m} = \sum_{j\in\mathcal N(i)} W_{kZ_j} R_{k\ell}(r_{ij}) Y_\ell^m(\hat{\mathbf r}_{ij})
+$$
+
+Recovers the original MACE equation that we started with.
+
+This summation reduces edge dimension to atom dimension
+
+$$
+\underbrace{[50000,128,9]}_{\text{Edge representations}} \quad\xrightarrow{\displaystyle\sum_{j\in\mathcal N(i)}}\quad \underbrace{[1000,128,9]}_{\text{Atomic representations}}
+$$
+
+So now representation is aligned with what MACE uses for next step.
