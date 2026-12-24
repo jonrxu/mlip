@@ -10,14 +10,15 @@ Trains a suite of models, ranging from 1.62B params (comparable in size to UMA l
 
 Evolution of architectures for MLIPs:
 
-![362](assets/Transformers/file-20261223092332211.png)
+<img src="assets/Transformers/file-20261223092332211.png" width="362">
+
 Whereas before MACE explicitly constructed representations that obey physical symmetries of atomic systems, now $\chi_0$ asks how much of that physical structure can a sufficiently large, efficiently trained Transformer learned solely from data. Feels reminiscent of the shift from CNNs to Vision Transformers - CNNs encode locality and translational equivariance directly, whereas vision transformers utilize more general computational primitives and learn the structure from the data.
 
 Interestingly, they have a lot more depth than your traditional MLIP, which is very good (is a substitute for more complicated but fewer layers that encode physical symmetries). Teacher model has 20 transformer layers, large has 12, medium 8, and small 6. Teacher has 24 attention heads, large 16, medium and small 8. Feels just like an open source LLM rather than MLIP.
 
 Architectural diagram overview:
 
-![443](assets/Transformers/file-20261223093119692.png)
+<img src="assets/Transformers/file-20261223093119692.png" width="443">
 
 This is reminiscent of Ilya Sutskever's [simulation argument](https://simons.berkeley.edu/talks/ilya-sutskever-openai-2023-08-14), which is to say it is very difficult to invent a better neural net architecture because the current architecture can already simulate this improvement. Transformer can internally implement computations performed by a new architecture. Most of the work then is just relieving bottlenecks, for example bottlenecks in the recurrent hidden state (RNN -> transformer) or across layers, etc.
 
@@ -46,7 +47,7 @@ Here, $d_{ij}$ is the interatomic distance, $\mathbf r_{ij}$ is displacement vec
 
 $\varepsilon$ takes a normalized distance $d_{ij}/r_c$ as input and returns a scalar weight (between 0 and 1). The paper uses a learnable polynomial cutoff envelope $\varepsilon(x)=(1-x^\alpha)^\beta$, where $x=\frac{d_{ij}}{r_c}$. Network learns both $\alpha$, which determines shape, and $\beta$, which determines steepness, so network can learn both how far to look and how quickly to diminish distant interactions.
 
-![338](assets/Transformers/file-20261223101913440.png)
+<img src="assets/Transformers/file-20261223101913440.png" width="338">
 
 So $n_{im}$ is, for a given radial basis function $\phi_m$, the summed radial basis of each neighbor of the atom, scaled by its proximity to the central atom. $\mathbf m_{im}$ is very similar, except that we now also incorporate positional information, the raw displacement vector, so that the first moment is now a vector, not a scalar, and it encodes directional information. More precisely, each neighbor within the specified $r_c$ cutoff:
 
@@ -59,7 +60,7 @@ The zeroth moment here feels very similar to MACE's $\ell=0$ features (incorpora
 
 You can think of this like dividing the atom's vicinity into radial shells, or concentric spheres. Zeroth moment asks how much neighboring atomic density exists at this distance. First moment asks in which direction is that density mostly concentrated. So take example of the square planar vs. tetrahedron from before, the zeroth moment is identical but first moment is distinct.
 
-![502](assets/Transformers/file-20261223101103585.png)
+<img src="assets/Transformers/file-20261223101103585.png" width="502">
 
 Paper uses 128 radial basis functions for two spatial ranges: short range (6Å max cutoff), and long range (30Å max cutoff). (The cutoff here still seems quite a bit arbitrary lol, maybe it's based on the idea that UMA after 4 message passing layers is 6x4 = 24Å.)
 
@@ -105,6 +106,7 @@ In MACE, we had irreps - the neural net is constrained to manipulate representat
 #### Geometry-aware self-attention
 
 Ordinary Transformer attention is $\mathrm{Attention}(Q,K,V) = \mathrm{softmax} \left( \frac{QK^\top}{\sqrt{d_k}} \right)V$
+
 Really most of the work being done is just the $QK^\top$ term, i.e. finding the relationships between pairs of tokens (or atoms). χ₀ instead uses:
 
 $$
@@ -125,7 +127,7 @@ $$
 B_{ij}=R_{ij}+C_{ij}
 $$
 
-So attention score can be decomposed to feature similarity $q_i^\top k_j$, distance/locality $R_{ij}$, and directional interaction $C_{ij}$. 
+So attention score can be decomposed to feature similarity $q_i^\top k_j$, distance/locality $R_{ij}$, and directional interaction $C_{ij}$.
 
 First term is **standard self-attention**, where you have your query and key weight matrices $W_Q, W_K$ and you compute your queries and keys for each atom like so $q_i=W_Qh_i$, $k_j=W_Kh_j$ before computing dot product $s_{ij}^{\text{content}}=q_i^\top k_j$. This is χ₀ form of message passing - instead of doing direct message passing among atoms in the vicinity, just do standard attention with dot products between pairwise atom representations, taking into account the representation already contains information like location and identity and such (although simplified).
 
@@ -147,9 +149,9 @@ $$
 
 Just an observation, this is why the per-atom embedding is so important and central to the paper, because all these attention-based mechanisms require comparing between *atoms*, not edges. So if your atom embedding is not good enough, then you won't be able to do all these advanced functions to determine things like radial information. Another way of saying this is that doing attention over atoms may be more efficient than an edge-based computation method. The exception to this rule is the second term, which includes explicit edge distances between pairs of atoms, and part of the third term.
 
-Authors expand displacement using four Gaussian radial basis functions, and real harmonic features through degree $\ell=3$. Since (3+1)^2 = 16 harmonic features for $\ell=3$, then there are 4x16 = 64 geometric basis functions per short-range attention head.
+Authors expand displacement using four Gaussian radial basis functions, and real harmonic features through degree $\ell=3$. Since $(3+1)^2 = 16$ harmonic features for $\ell=3$, then there are 4x16 = 64 geometric basis functions per short-range attention head.
 
-![499](assets/Transformers/file-20261223114612684.png)
+<img src="assets/Transformers/file-20261223114612684.png" width="499">
 
 Why do we need more radial basis functions when we already had 128 from before? The original 128 corresponded to *per-atom* embeddings, we summed over all the neighbors and encoded each distance using 128 functions before aggregating. The resulting embedding describes overall radial distribution surrounding the atom, but not the explicit per-neighbor distance information. So one way of saying it is that it describes how "busy" the atom's immediate environment is.
 
@@ -175,7 +177,7 @@ $$
 G_{ij}= \underbrace{\boldsymbol\phi(d_{ij})}_{4\times1} \underbrace{\mathbf Y(\hat{\mathbf r}_{ij})^\top}_{1\times16}, \qquad G_{ij}\in\mathbb R^{4\times16}
 $$
 
-Then perform element-wise multiplication and sum everything. ``C_ij = ($u_i * w_j * G$).sum()``
+Then perform element-wise multiplication and sum everything. `C_ij = (u_i * w_j * G).sum()`
 
 Conceptually, it still feels like attention, because you are still kind of taking the dot product of a query and key vector (it's from different learned weight matrices but the underlying idea is the same), but now you are incorporating in additional terms that weights the distance and incorporates spherical harmonic components representing direction.
 
@@ -196,6 +198,7 @@ To summarize the 3 forms of attention being used:
 - Radial-angular geometric gate - uses separate learned projections + 4 new Gaussian radial basis functions + 16 angular copmonents, to perform weighted 64-dim dot product - applies only to short range attention heads - given identities and environments of atoms, does relative distance and orientation favor interaction?
 
 These 3 scalars are then combined before applying softmax, and then deriving the new atom embedding: $a_{ij}=\mathrm{softmax}_ j(s_{ij})$, $h_i'=\sum_j a_{ij}v_j$
+
 Quite elegant in my view. Much cleaner than the messiness of explicit equivariance.
 
 #### Directional values
@@ -209,7 +212,9 @@ $$
 $$
 
 where $p$ contains all 19 Cartesian monomials of deg. 1 thru 3.
+
 ex. degree 1 components $[x,y,z]$, degree 2 components: $[x^2,y^2,z^2,xy,xz,yz]$, degree 3 components: $[x^3,y^3,z^3,x^2y,x^2z,xy^2,y^2z,xz^2,yz^2,xyz]$
+
 Can think of it as roughly direction (1st moment), shape (2nd moment), and then higher-order
 
 Final attention output is $o_i= \sum_j a_{ij}v_j + W_d\sum_j a_{ij}p(\mathbf r_{ij})$. The attention weights are now explicitly contributing distance information, such that the neural net can distinguish these two environments. Higher-degree monomials allow it to capture more complicated geometric arrangements, including cases where the first-degree contributions cancel.
@@ -235,11 +240,14 @@ Divide attention heads in every layer into 2 groups:
 - LR - 12 head count, with max cutoff 30Å for non-periodic systems
 
 Each group within each layer has its own learnable cutoff and envelope parameters, all cutoffs initialized at 5Å. After training, different layers can specialize with different spatial receptive fields (similar to how MoE works in general with LLMs!) - learned cutoff radius does not consistently increase as network depth increases. Some early layer can specialize in LR communication, later layers go back to local interactions.
+
 ![](assets/Transformers/Screenshot%202026-12-23%20at%201.28.39%20PM.png)
+
 Highlighted (in black circles) shown below with different cutoffs. **Note**: all 12 heads within each group share the same learnable cutoff envelope $(r_c,\alpha,\beta)$!!
+
 ![](assets/Transformers/Screenshot%202026-12-23%20at%201.29.03%20PM.png)
 
-Previous work with AllScAIP used two separate attention stages, first local neighborhood attention for a given atom, and then global all-to-all attention (expensive step, scales N^2 as N grows). χ₀ applies attention across both spatial ranges, not exactly global, but one that is short range and one that is longer range, and then concatenates these together before moving on further through the neural net.
+Previous work with AllScAIP used two separate attention stages, first local neighborhood attention for a given atom, and then global all-to-all attention (expensive step, scales $N^2$ as $N$ grows). χ₀ applies attention across both spatial ranges, not exactly global, but one that is short range and one that is longer range, and then concatenates these together before moving on further through the neural net.
 
 Cutoffs are learned per layer/head group during training - but then frozen during conservative fine-tuning. The attention weights are input dependent but the receptive field stays fixed and doesn't dynamically change for different atoms (room for optimizations like what BranchIP was doing).
 
@@ -258,6 +266,7 @@ Still preserves certain physical inductive biases:
 	- All periodic images should add together in attention-weight space
 
 Non-periodic system: $s_{ij}=q_i^\top k_j+R_{ij}+C_{ij}$
+
 Periodic system: $s_{ij}=q_i^\top k_j+ \log\sum_L\exp(R_{ijL}+C_{ijL})$
 
 $$
@@ -268,7 +277,8 @@ Perhaps another reason why it is more efficient to do additive contributions vs 
 
 What about rotational equivariance? It is learned approximately. In training, every atomic config does a uniformly random 3D rotation - all the coordinates, forces, stresses, etc., rotated consistently. So across its training run, model will see different orientations and learn to ignore it when predicting energy.
 
-![427](assets/Transformers/Screenshot%202026-12-23%20at%201.47.00%20PM.png)
+<img src="assets/Transformers/Screenshot%202026-12-23%20at%201.47.00%20PM.png" width="427">
+
 Cosine similarity between aligned forces produced from rotated configurations - as training increases, get better consistency (smaller models have better rotational consistency!! since exposed to more training examples - for same compute)
 
 ## Training
@@ -306,7 +316,9 @@ CommonChem - combined dataset of 543 million atomic structures and 37 billion at
 
 Training data distribution - do not sample proportionally to dataset size! Optimize sampling distribution according to difficulty of each chemical domain, as follows:
 - 50.8% molecules, 24.4% catalysts, 9.8% polymers, 7.8% inorganic materials, 4.7% molecular crystals, 2.5% metal-organic frameworks
+
 They train preliminary model for 100k steps, then fit power laws to each subset's training error, and from there estimate how many steps each chemistry requires to get to target accuracy (can you extrapolate that much with only 100k steps?)
+
 - more difficult chemistries have higher sampling weights. highly correlated datasets are discounted
 
 Discard training structures containing more than 350 atoms - but can demonstrate inference on a system of >1 billion atoms using student model (see below)
@@ -336,8 +348,11 @@ Some caveats:
 - If the model is trained across multiple levels of theory, which might improve generalization broadly speaking
 
 **Δ-learning** - if you have large DFT dataset and much smaller coupled-cluster dataset, you can first train a foundation model on DFT: $E_{\mathrm{base}}(x)\approx E_{\mathrm{DFT}}(x)$
+
 Then calculate difference between coupled-cluster and DFT energies for smaller subset: $\Delta E(x)=E_{\mathrm{CCSD(T)}}(x)-E_{\mathrm{DFT}}(x)$
+
 Train a second model to approximate this correction (if systemic): $\Delta E_\phi(x)\approx\Delta E(x)$
+
 Then you can do predictions as follows: $E_{\mathrm{final}}(x) = E_{\mathrm{base}}(x)+\Delta E_\phi(x)$
 
 Past work includes [ANI-1ccx](https://www.nature.com/articles/s41467-019-10827-4) (Nature Commun, 2019).
@@ -359,6 +374,7 @@ Paper approximates direct pretraining compute: $C\approx6ND$, where $N$ is # of 
 For gradient-based conservative training, estimate $C\approx12ND$ (this intuitively makes sense, doing same number of params + data cost twice as much for conservative training)
 
 ![](assets/Transformers/Screenshot%202026-12-23%20at%202.03.25%20PM.png)
+
 Sweep from 72 million to 3.3 billion params - at target pretraining budget, fitted optimal model size depends on chemistry (molecules / all data / periodic systems). Ultimately chose a 1.62B param teacher.
 
 Also for training data, some molecular subsets require 10x as many training steps as bulk crystal subsets to achieve targeted error - training data diversity (!) more important than just pure quantity. Data-mixture science is just as important in MLIPs as in LLMs (obviously!)
@@ -366,12 +382,14 @@ Also for training data, some molecular subsets require 10x as many training step
 #### Computational efficiency
 
 Existing equivariant graph architectures do not run efficiently on GPU hardware, which is well suited for dense matrix multiplication and not good for graphs, irregular memory access, etc.
-![346](assets/Transformers/Screenshot%202026-12-23%20at%202.07.03%20PM.png)
+
+<img src="assets/Transformers/Screenshot%202026-12-23%20at%202.07.03%20PM.png" width="346">
+
 Hardware utilization (Model FLOPs Utilization or MFU) is **much** higher on B300 hardware vs. UMA/Nitro -> authors claim up to 50x hardware utilization improvement - this is really good!!
 
 Model optimized for mostly dense Transformer operations - geometry specific computations done with fused GPU kernels - more to read on this!!
 
-Also found a way to decompose FP32 activations into 3 BF16 components: $x\approx x_h+x_l+x_u$. Idea is that if you do multiple BF16 tensor-core computations, it can be a proxy for 1 FP32 calculation. $Wx\approx Wx_h+Wx_l+Wx_u$ Similar story for attention dot products. Allows for high throughput tensor cores to be used while recovering ~FP32 force accuracy.
+Also found a way to decompose FP32 activations into 3 BF16 components: $x\approx x_h+x_l+x_u$. Idea is that if you do multiple BF16 tensor-core computations, it can be a proxy for 1 FP32 calculation: $Wx\approx Wx_h+Wx_l+Wx_u$. Similar story for attention dot products. Allows for high throughput tensor cores to be used while recovering ~FP32 force accuracy.
 
 Architecture + GPU implementation co-design!
 
