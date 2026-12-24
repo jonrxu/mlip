@@ -296,6 +296,60 @@ $$
 
 This means that direct force training has a significant advantage in computational cost and memory requirements, at the cost of conservative forces. So it makes sense to first learn through direct force pretraining to understand useful atomic representations cheaply, before doing "conservative fine-tuning" where you derive forces from energy to correct/enforce physical consistency. Interestingly it is this second part that although has much less training data that still uses up most of the compute (~8000 vs ~7000 GPU-hours)
 
+#### Training dataset
+
+CommonChem - combined dataset of 543 million atomic structures and 37 billion atoms across 9 datasets:
+- OMol25 - biomolecules, electrolytes, metal complexes, organic molecules, reactions
+- OPoly26 - charged polymers, fragmented structures, reactive configurations
+- OMat24 - crystals, ab initio molecular dynamics, perturbed structures
+- sAlex25, OC20, OC22, OC25, ODAC25, OMC25
+
+Training data distribution - do not sample proportionally to dataset size! Optimize sampling distribution according to difficulty of each chemical domain, as follows:
+- 50.8% molecules, 24.4% catalysts, 9.8% polymers, 7.8% inorganic materials, 4.7% molecular crystals, 2.5% metal-organic frameworks
+They train preliminary model for 100k steps, then fit power laws to each subset's training error, and from there estimate how many steps each chemistry requires to get to target accuracy (can you extrapolate that much with only 100k steps?)
+- more difficult chemistries have higher sampling weights. highly correlated datasets are discounted
+
+Discard training structures containing more than 350 atoms - but can demonstrate inference on a system of >1 billion atoms using student model (see below)
+
+Training objective is a weighted mixture of different learning problems:
+
+$$
+\mathcal L(\theta)= \sum_{d=1}^{D} p_d\thinspace \mathbb E_{x\sim\mathcal D_d} [\mathcal L_d(\theta;x)]
+$$
+
+where $p_d$ is the sampling probability of each domain. So the optimization objective is heavily determined by the data mixture. Improving/optimizing one domain (electrolytes) can come at expense of biomolecular accuracy if the model is not expressive enough (negative transfer). One particular thing to worry about is coverage, as small peptides/proteins are above the 350 atom cutoff.
+
+Different datasets use different density functionals, assigning different energies to identical atomic configurations. So to account for this, paper uses a shared Transformer backbone with separate pretrained output heads - covering ωB97M-V (molecules/polymers), PBE (materials/crystals), RPBE (catalysts)
+- Other details including dataset-specific embeddings, reference energies, normalization constants, etc.
+
+Paper also claims it evaluates χ₀ against coupled-cluster benchmarks to see if generalizes beyond level of theory of training data (DFT). Generally performs better than UMA-S and comparable models. Can a neural network theoretically outperform its training labels?
+
+In theory doesn't seem so:
+
+$$
+E_{\mathrm{ML}}-E_{\mathrm{CC}} = \underbrace{E_{\mathrm{ML}}-E_{\mathrm{DFT}}}_{\text{ML approximation error}} + \underbrace{E_{\mathrm{DFT}}-E_{\mathrm{CC}}}_{\text{DFT approximation error}}
+$$
+
+Some caveats:
+- error cancellation - MLIP is not as good at approximating DFT but actually closer to CC by virtue of that.
+- Denoising - suppose labels generated through $y_{\mathrm{DFT}}(x)=f(x)+\epsilon(x)$. Neural net trained across sufficiently diverse data may learn smoother approximation, model could recover underlying signal more accurately than individual noisy calculation. However, primary errors of DFT functionals often systematic and chemistry-dependent.
+- If the model is trained across multiple levels of theory, which might improve generalization broadly speaking
+
+**Δ-learning** - if you have large DFT dataset and much smaller coupled-cluster dataset, you can first train a foundation model on DFT: $E_{\mathrm{base}}(x)\approx E_{\mathrm{DFT}}(x)$
+Then calculate difference between coupled-cluster and DFT energies for smaller subset: $\Delta E(x)=E_{\mathrm{CCSD(T)}}(x)-E_{\mathrm{DFT}}(x)$
+Train a second model to approximate this correction (if systemic): $\Delta E_\phi(x)\approx\Delta E(x)$
+Then you can do predictions as follows: $E_{\mathrm{final}}(x) = E_{\mathrm{base}}(x)+\Delta E_\phi(x)$
+
+Past work includes [ANI-1ccx](https://www.nature.com/articles/s41467-019-10827-4) (Nature Commun, 2019).
+
+In this case it just seems that the model is very good at approximating the underlying high-quality functional, which generally will bring it closer to coupled-cluster level accuracy.
+
+> "Perhaps even more interestingly, when we investigated some of the model’s apparent errors, we found that it had actually discovered lower-energy structures than those in the reference data, which we subsequently verified with DFT calculations." from [Twitter](https://x.com/YutongBAI1002/status/2135861714059149789)
+
+Referring to 3 OMol25 benchmark tasks - ligand strain, conformer optimization, protonation - model found a lower-energy local minimum than in the reference dataset, and running DFT confirmed it - account for 70% of apparent model errors on these relaxation tasks
+
+Shows MLIP can provide a smoother approximation of potential energy surface that changes which minima are accessible during optimization - model can surpass the underlying dataset in its coverage of the configuration space (but not necessarily the accuracy of the theory).
+
 #### Scaling laws
 
 Paper also includes Chinchilla-style scaling experiments - given fixed computational budget should you train larger model on fewer atoms, or smaller model on more atoms? vis a vis the graph above showing multiple lines in increasingly darker gradient
