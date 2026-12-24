@@ -25,7 +25,7 @@ Some optimization ideas:
 - Ark-style routing - reduce cost of representing/accessing interactions
 - Token compression - reduce number of tokens in expensive network layers
 
-**Learned soft pooling**
+##  Learned soft pooling
 
 Example: suppose have eight atoms represented by 256-dim embedding $H\in\mathbb R^{8\times256}$, and want to compress them into 3 tokens ($Z\in\mathbb R^{3\times256}$).
 - Hard pooling - assign atom to 1 of 3 clusters, within each cluster do a forced average. Problematic when atoms move across clusters, causing representations to change abruptly and the predicted energy surface to have discontinuities.
@@ -50,6 +50,7 @@ Here, the first term determines representational complexity (i.e. are the dot pr
 With learned soft-pooling, you can still keep a relatively inexpensive atom-level pathway, whereby the Transformer operates on the compressed representation $Z'=T_\theta(Z)$ and then we broadcast contextual information back to the original atoms $H_{\text{context}}=SZ'$ before doing final output.
 
 Then you can combine original representation with the reconstructed context:
+
 $h_i'=h_i^{\text{local}}+ f_\theta(h_i^{\text{local}},h_i^{\text{context}})$. 
 
 And then predict energy and force: $E=\sum_i\mathrm{MLP}(h_i')$, $\mathbf F_i=-\nabla_{\mathbf r_i}E$.
@@ -57,3 +58,116 @@ And then predict energy and force: $E=\sum_i\mathrm{MLP}(h_i')$, $\mathbf F_i=-\
 Since pooling is differentiable, we can backprop through the entire pipeline. The main objective here is compressing the internal computational representation of the system, but keeping physical resolution of each atoms (we could push this further to optimize the initial representation, so we don't have to represent each atom individually, but this is a nice first step). The latter step mentioned is more like conventional coarse-grained MD, where groups of atoms are replaced by new proxy particles.
 
 Existing work in this direction: [MuSE, 2026](https://arxiv.org/html/2605.25710v1).
+
+## Attention routing
+
+Cartesia AI had a recent paper called [Ark](https://github.com/goombalab/ark) where they challenge the idea that in LLMs, you need every token to be retrievable through softmax attention (basically not all tokens are created equal, same idea!)
+
+(Side note: other open-source LLMs have used their own mechanisms for this, including DeepSeek Sparse Attention - where a lightning indexer can computes a cheap similarity score between current query and previous tokens, and then restrict standard attention to selected top-k (2048) tokens (feels reminiscent actually of Chi Zero's spatial sparse attention) - and Kimi Delta Attention - which is a learned mechanism for selective forgetting and correction/updates, among other ideas like learned coarse-graining, Compressed Sparse Attention (CSA), etc. I simply refer to Ark because I saw it most recently on Twitter and I haven't familiarized myself with all the other approaches.)
+
+Traditional Transformer attention: $o_i= \frac{ \sum_j \exp(q_i^\top k_j)v_j }{ \sum_j \exp(q_i^\top k_j) }$, where every key/value is retained/cached. Great for precise retrieval, but memory grows with sequence length - difficult to encode ultra-long sequences.
+
+**Linear attention** - uses factorized similarity kernel $K(q,k)=\phi(q)^\top\phi(k)$ as a proxy for true attention
+
+$$
+K(q_i,k_j)=\exp\left(\frac{q_i^\top k_j}{\sqrt d}\right)
+\quad \Longrightarrow \quad \boxed{K(q_i,k_j)=\phi(q_i)^\top\phi(k_j)}
+$$
+
+Attention operation reorganized into the following:
+
+$$
+o_i^\top= \frac{ \sum_j\phi(q_i)^\top\phi(k_j)v_j^\top }{ \sum_j\phi(q_i)^\top\phi(k_j) } \quad \Longrightarrow \quad
+o_i^\top= \frac{ \phi(q_i)^\top \left(\sum_j\phi(k_j)v_j^\top\right) }{ \phi(q_i)^\top \left(\sum_j\phi(k_j)\right) }
+$$
+
+Since $\phi(q_i)$ doesn't depend on $j$. If we define memory matrix $S=\sum_j\phi(k_j)v_j^\top$ and normalization vector $z=\sum_j\phi(k_j)$, then attention becomes:
+
+$$
+o_i^\top=\frac{\phi(q_i)^\top S}{\phi(q_i)^\top z}
+$$
+
+Crucially, neither $S$ nor $z$ depends on the current query. So our query can match tokens that have already been recorded in the weight matrix, and then it will return the average without storing each token individually. Thus, entire history can be represented through aggregate state. "Linear" state feels like a misnomer here, since if attention is quadratic, then linear should mean it scales linearly *with* sequence length, but here it is just a fixed attention state!
+
+The drawback is that it can lose the ability to retrieve specific individual tokens and the memory state can become overwhelmed as the sequence length grows - especially for a small memory state.
+
+Ark solves this by introducing a learned router that decides which memory each token should enter, independent across layers and KV groups.
+
+<img src="assets/Efficiency/file-20261223183126792.png" width="442">
+
+For each token $j$ in the sequence, we have hidden representation $x_j\in\mathbb R^d$. The router is a learned linear projection followed by sigmoid: $\tilde r_j=\sigma(W_Rx_j)$ where $W_R\in\mathbb R^{1\times d}$, and the output is a single scalar between 0 and 1. Each layer and KV group (multiple query heads share same keys and values) has its own router parameters.
+
+Choice of memory depends on threshold $\tau$, 
+
+$$
+r_j= \begin{cases} 1 & \tilde r_j>\tau \cr 0 & \tilde r_j\leq\tau \end{cases}
+$$
+
+- $r_j=1$: Store the token's key and value individually in the KV cache.
+- $r_j=0$: Compress the token into recurrent memory.
+
+Routing decision made ahead of time when token is written into memory, before model knows what future queries will be.
+
+Can combine them using a binary routing variable:
+
+$$
+K_{ij}= r_j\underbrace{\exp(q_i^\top k_j)}_{\text{Exact memory}} + (1-r_j)\underbrace{\phi(q_i)^\top\phi(k_j)}_{\text{Recurrent memory}}
+$$
+
+When $r_j=1$, the linear term disappears, and when $r_j=0$, exponential term disappears. Thus the attention output becomes the following (both memory pathways have the same normalization denominator):
+
+$$
+o_i=\frac{\sum_{j\leq i}K_{ij}v_j} {\sum_{j\leq i}K_{ij}}
+$$
+
+Ark modifies the linear attention state by incorporating the router:
+
+$$
+S_t=f_tS_{t-1} +(1-r_t)\phi(k_t)v_t^\top, \qquad
+z_t=f_tz_{t-1} +(1-r_t)\phi(k_t)
+$$
+
+$f_t$ is a learned temporal decay factor, so the recurrent state will always undergo some decay even when incoming token is routed to KV memory. It's like fading memory - its influence is stronger when fresh and newly written information is present. When $r_t$ is set to 0, then we just do the same normal update as linear attention.
+
+Router must figure out how to balance between keeping the attention behavior of full softmax attention and minimizing the number of tokens stored in KV cache. So it is trained with these losses: $\mathcal L_{\text{router}} = \lambda_{\text{approx}}\mathcal L_{\text{approx}} + \lambda_{\text{budget}}\mathcal L_{\text{budget}}$. Naturally, full softmax attention is a teacher because it would hypothetically have the best or idealized form of memory (full attention definitely beats a fixed memory state). So the teacher distribution is (ignoring temporal decay):
+
+$$
+P_{ij}^{\exp} = \frac{\exp(q_i^\top k_j)} {\sum_{u\leq i}\exp(q_i^\top k_u)}
+$$
+
+Linear attention distribution swaps out the strict attention with the learned kernels:
+
+$$
+P_{ij}^{\text{lin}} = \frac{\phi(q_i)^\top\phi(k_j)} {\sum_{u\leq i}\phi(q_i)^\top\phi(k_u)}
+$$
+
+For approximation loss, a hard threshold used in the routing equation isn't differentiable in a useful way for gradient-based training, so instead we use the continuous sigmoid score $\tilde r_j$:
+
+$$
+M_{ij}= \tilde r_jP_{ij}^{\exp} + (1-\tilde r_j)P_{ij}^{\text{lin}}
+$$
+
+For example, if a given token gets a router score of 0.9, and the original full softmax attention score was 0.75 and the linear attention score was 0.25, then $M_{ij} = 0.70$. Since every token has a different routing score, we must renormalize the probability distribution so that everything sums to 1.0, which allows us to compute KL divergence loss.
+
+From there, you can compare full softmax distribution with approximated distribution:
+
+$$
+\mathcal L_{\text{approx}} = \frac{1}{|\mathcal Q|} \sum_{i\in\mathcal Q} D_{\mathrm{KL}} \left( P_i^{\exp}\parallel\widetilde P_i \right), \qquad
+\text{where} \quad D_{\mathrm{KL}}(P\parallel Q) = \sum_jP_j\log\frac{P_j}{Q_j}
+$$
+
+Example:
+
+<img src="assets/Efficiency/file-20261223221613992.png" width="462">
+
+Here, just sample 10 query positions per sequence to calculate auxiliary loss, so you don't need to compute full attention teacher for every query. The router will gradually learn which token representations tend to require exact retrieval and what can be summarized. To prevent literally all the tokens from being put into the KV cache (which is what the naive auxiliary loss would force), you can add a compression budget - target at least 90% of entries being compressed into recurrent memory $c_{\text{target}}=0.9$. Compression fraction is $c_{\text{actual}} = \frac{1}{N}\sum_{j=1}^N(1-r_j)$. The budget loss is then $\mathcal L_{\text{budget}} = \max(0,c_{\text{target}}-c_{\text{actual}})^2$. Compression is measured per sequence across all the layers, KV groups, and token positions *together*, so the model can use its computational budget very unevenly depending on the layer. (Penalty weight also adapts during inference, as there isn't a hard 10% limit then.) So complete router objective is:
+
+$$
+\mathcal L_{\text{router}} = \underbrace{ \lambda_a D_{\mathrm{KL}} (P^{\exp}\parallel\widetilde P) }_{\text{Preserve attention accuracy}} + \underbrace{ \lambda_b\max(0,0.9-c_{\text{actual}})^2 }_{\text{Encourage compression}}
+$$
+
+So conceptually, the soft routing mixture is what enables the first term of minimizing the KL  divergence (and thus preserving attention accuracy), and the hard routing decisions is what determines the compression penalty. This router training is held separate from backbone training.
+
+During inference, every query reads from both memories. New query will perform softmax attention with all the tokens in the KV memory (about 10x less tokens than usual, so a big improvement in efficiency), as well as recurrent memory - queries the compressed representations in the linear attention state, as shown above. The outputs are then combined using shared normalization denominator. At the same time, the new token's own router decides where its own key and value will be stored for future queries.
+
+Overall, around 90% less memory consumed than regular Transformers, 3.8x decoding speedup over FlashAttention-4 at 64k context for 2B model (still need to demonstrates this works more broadly at scale I think).
