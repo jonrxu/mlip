@@ -136,3 +136,83 @@ where $X_0$ is initial state, $\theta$ is model description, $F$ is evolution fu
 However, naive runtime scales as $T_{\mathrm{simulation}} = T\cdot C_{\mathrm{step}}$ (needs a constant description *per each timestep*)
 
 So a trajectory that contains petabytes of atomic configurations could have very compact algorithmic description, but may need years of computation to generate. Says something about the underlying physics themselves: they are in fact extraordinarily compact, even incompressible descriptions but with enormous computational requirements. How can we best distill this into a neural network (but simplify the computational overload)? Must make simplifications to the rules of physics so we don't need to simulate everything from scratch. Need to compress on the representation layer, and also do temporal compression. In this case, we care less about lossless compression (which is required for Kolmogorov/Levin complexity), and more about whether we can have an efficient representation that generalizes to show what we want. Maybe a conditional version of the Levin objective.
+
+## Solomonoff Induction
+
+Inspired by notes from [An Intuitive Explanation of Solomonoff Induction](https://www.lesswrong.com/posts/Kyc5dFDzBg4WccrbK/an-intuitive-explanation-of-solomonoff-induction)
+
+Based on the question of would an ideal intelligence look like? Effectively we are trying to get a neural net to resemble an 'ultimate' form of intelligence, so worth identifying what exactly is the North star we are looking for, and how if at all it relates to information theory. Neural networks are trying to approximate something akin to truth, or reality. They do this through compression. But what exactly is that truth and how do you find it?
+
+The best answer so far seems to be Solomonoff induction.
+
+**Algorithm** - set of precisely defined steps for accomplishing task, e.g. greatest common divisor:
+
+![](http://res.cloudinary.com/lesswrong-2-0/image/upload/v1611617850/mirroredImages/Kyc5dFDzBg4WccrbK/uibbsnjfcy00pabk0ddv.png)
+
+But when instructions are unclear/incomplete (e.g. vague terms like "observation" and "hypothesis") or incomplete, then it doesn't count as an algorithm. Algorithm needs to be well-defined process that takes  in some values as input and after finite series of steps generates some output. I.e. the algorithm can be run on a computer.
+
+> "If we construct our algorithm for truth, then we can make a computer program that finds truth—an Artificial Intelligence."
+
+**Induction** - Solomonoff induction is the ultimate "induction machine" - try to collect information and infer underlying causes
+
+In induction, we have a set of observations (data), and we want to find the underlying causes of observations - find *hypotheses* that explain the data (i.e. uncover the ground truth behind the data). We want to know which hypothesis is correct, so that we can use that to predict future events. Algo takes in data and outputs the rule by which data was created - give explanation for the underlying observations.
+
+ex. predicting stock market changes, in induction you want to infer the processes responsible for stock market, you can predict then what the stock market will do in the future
+
+You may consider many different hypotheses for a given set of data, in which sometimes the knowledge you know beforehand (your prior) would be able to bias you towards certain hypotheses. If you had *no* past recollection and you could only make hypotheses based on the existing data, how would you weigh the likelihood of available hypotheses?
+
+This is where **Occam's razor** (simplest explanation wins) comes in handy.
+
+Take a different example, where a computer program outputs the following: ``1,3,5,7``
+
+In order to predict the next number in the sequence, need to make a hypothesis about the process the computer is using to generate the numbers. Most obvious hypothesis is that it is simply listing all odd numbers in ascending order from 1. But another algorithm could be something more convoluted, e.g. `2n-1 + (n-1)(n-2)(n-3)(n-4)` - next number will be 33 in this case. Occam's razor says simplest explanation is 'most likely' because it 'shaves away' unnecessary assumptions. But can it be made more precise, can it be justified? Is there a way to evaluate *all* consistent hypotheses and how to assess their simplicity?
+
+**Probability** - mathematics of reasoning with uncertainty
+
+Bayes' Theorem - how likely something is given other knowledge. Calculates probability based on prior probability of the hypothesis alone, probability of evidence alone, and the probability of evidence *given* hypothesis. With enough evidence, very clear which hypothesis is right or not. But guessing isn't good enough for an exact algorithm. In particular, what happens if you don't know your priors, or are uncertain about them? Priors can actually be probabilities that are just updated several times in the past.
+
+But one key question in particular is what would an ideal reasoning computer do before it knew *anything* - how would it calibrate its probabilities before seeing any data? General answer is Occam's razor - but isn't rigorous. Many standard "prior distributions" distribute probability equally across hypotheses (assuming all hypotheses are equally likely). But some hypotheses can be more complex/convoluted than others, and it makes them less likely than other hypotheses - hence equal distribution doesn't seem right. (Side note, some new work around an idea called Maximum Entropy Principle - choose a prior that makes least assumptions given constraints of problem.)
+
+Need a method for the correct priors in *every* situation, in an unbiased way - a *universal* prior distribution, so there's no vagueness in induction, and need a recipe for selecting priors. Before that, we need a language where we can express all problems/data/hypotheses.
+
+**Binary sequences** - simplest possible alphabet that can encode information (anything less, e.g. a single character, would just be a uniform distribution). Each 0/1 is equivalent to a yes/no question.
+
+Everything (the sorting number/GCD algorithm, movies, conversations) can be encoded in binary, naturally. All of information can be represented in binary. Every sensory experience is communicated via neurons (nerve cells, etc.) - neurons communicate using a digital signal called action potential. Neuron is binary, either sends signal or doesn't. This is exactly equivalent to binary, so all sensations/thoughts/actions can be encoded as binary sequence over time! If you zoom even deeper than that, all events in universe follow laws of physics - all laws can be represented as a binary sequence too!
+
+Counterargument: things happen simultaneously all the time (e.g. you can perceive multiple stuff, there can be many events happening across the universe). But machinery for binary sequences can tun multiple sequences into a single sequence by "dovetailing" them and adjusting how it processes them so the results are the same. So this reduction is trivial, and Solomonoff induction can handle multiple sequences for speed.
+
+To think about this reduction to binary clearly (I find this particularly poignant so I'm going to paste the paragraph in full):
+
+> A picture of your daughter can be represented as a sequence of ones and zeros. But a picture is not your daughter. A video of all your daughter’s actions can also be represented as a sequence of ones and zeros. But a video isn’t your daughter, either; we can’t necessarily tell if she’s thinking about cookies, or poetry. The position of all the subatomic particles that make up your daughter as she lives her entire life can be represented as a sequence of binary. And that really _is_ your daughter.
+
+A common, simple language can be the key to progress. Binary sequences being this kind of universal language for everything allows us to simplify things a lot (reducing very complex concepts like events in the universe to just bits), as a big bit stream - we can treat it all the same!
+
+**Hypotheses**
+
+To ensure we can find the true hypothesis for our data, have to consider all possible hypotheses! Using binary and Turing machines, we can actually find all those hypotheses.
+
+In the Turing model, every machine's language is *binary*. One binary sequence for input, second binary sequence that is like the scratchpad for the machine and can be written/rewritten to, and third binary sequence for output (three-tape Turing machine - which reduces to the conventional one-tape Turing machines.)
+
+![](http://res.cloudinary.com/lesswrong-2-0/image/upload/v1611617854/mirroredImages/Kyc5dFDzBg4WccrbK/tjtylhd4ru0skqxtujlq.png)
+
+Every Turing machine has a finite number of "states", starting from start state. The starting configuration will be some binary on input tape, all zeros on work tape, all zeros on output tape (for one-tape Turing machine, it just starts out as the input itself on the single tape). The rules for the start state will tell it to look at input tape and work tape - depending on what binary number is on two tapes, rules will say to perform some actions, such as feed the input tape or not, write 0/1 to work tape, move work tape L/R, write 0/1 to output tape, feed output tape (or not). After that, the predefined rule set will say which state to move to next, and process repeats. The only thing that is dynamic or changes during the course of the run are the tapes (think its memory), as everything else is fixed ahead of time (!!)
+
+The model is extremely capable/powerful, basically being able to do anything a classical computer can do. Also, all formalizations of "algorithm"/"process" have been proven to be at most equally as powerful as Turing machines -> **Turing complete**! Von Neumann architecture (the basis for classical computers) are Turing complete. Standard algebra is *not* Turing complete, because while Turing machines can be used to do everything in algebraic algorithms, there are algorithms that Turing machines can do that algebra cannot do. Even when the Turing machine has finite number of states, it can simulate every set of rules and every algorithm thought up. Even quantum computers are at most Turing complete!! (Quantum computers cannot compute functions that are uncomputable by classical Turing machines. Quantum computers, however, can provide a major speedup over classical probabilistic Turing machine.)
+
+- Church-Turing thesis - Turing machines can capture the idea of "algorithm" - every effectively computable function is Turing computable.
+- Extended Church-Turing thesis - every reasonable computational model can be efficiently simulated by a classical probabilistic Turing machines, with polynomial overhead (challenged by quantum computation!)
+
+The model of Turing machines can extend beyond regular computers - laws of physics can be represented as a binary sequence. In particular, laws of physics can be fed into a Turing machine to compute past, present, and future of the universe (this is exactly the problem of molecular dynamics!) In theory a Turing machine can compute everything: burning stars, Earth, cells, life, humans, etc. Most of the work here is being done by the laws of physics, but Turing machines can make all of this computable with a mathematically simple machine.
+
+Turing extended this further with the **universal Turing machine** - we can simulate another chosen machine by giving the universal machine a compiler binary sequence.
+- Compiler - short program that translates between computer languages or machine. In most cases compiling doesn't exist (e.g. translating Super Mario Bros to chess compiler).
+
+BUT exists a compiler to translate onto a universal Turing machine - you simply put the compiler in binary in front of the input that would have been given to the particular machine. It is just the equivalent of a longer bit sequence. Yet the universal machine can use the compiler sequence to set itself up to simulate the chosen machine - while universal machine is processing compiler within its own fixed ruleset, it will write out many different new rules on its work tape, which can be used to then simulate the given input sequence. Importantly, the compiler sequence doesn't change when you modulate the input for the task, because it is a property of the machine being simulated (but not the input to it).
+
+Algorithms represented by Turing machines, Turing machines are represented by inputs to universal Turing machine. So algorithms can themselves be represented by inputs to universal Turing machine!
+
+In Solomonoff induction, assumption we make about data is that it's **generated by some algorithm** (WOW this is very similar to the Linear Models theory we discussed in STAT 9610, where we assume that there is some underlying set of parameters $\beta$ that represents the "true" source of the distribution - you can view $\beta$ as some sort of root-node algorithm here). In other words, the hypothesis that explains the data is itself an algorithm. Therefore, a universal Turing machine can output the same data, as long as you provide the machine the correct hypothesis as an input! Then, the set of all possible inputs to our universal Turing machine is the set of all possible hypotheses - hypotheses for the sky is red, the data is odd numbers, my girlfriend ate the cookies, etc.
+
+![](assets/Information%20theory/file-20261225133233233.png)
+
+Let's revisit everything we discussed so that we can bring things full circle before we move onto Solomonoff induction. Firstly, we want to solve the problem of induction (figuring out what hypothesis is right, or more broadly figuring out the truth) given no priors - that is, without any previous observations about the world. We want to bias hypotheses that are simpler in nature because in our model they are more likely to be true (more detail on this later). We want to do this in a principled way, i.e. with an algorithm that has defined inputs/outputs (not just random guessing). But how do we accomplish this? We have to serialize reality into a bit sequence, which can represent any type of thing we want to encode. The great power of bit sequences and the computing model we are using (Turing machines) is that they can be used to represent not just *things* in the world, but *algorithms* themselves. And under the assumptions of this model, we assume all the data that we are given to be originally from an algorithm - so we can encode this algorithm as a bit sequence itself! So our real goal here is to formulate the problem of induction as a search over bit sequences that try to identify the real hypothesis or root algorithm, given no prior knowledge of the world. The great power of this method is its generality - it can be applied to any case where you have uncertainty from data. And it more broadly describes what we want out of AI - an extremely optimal and principled form of truth-seeking.
