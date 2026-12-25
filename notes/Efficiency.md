@@ -171,3 +171,107 @@ So conceptually, the soft routing mixture is what enables the first term of mini
 During inference, every query reads from both memories. New query will perform softmax attention with all the tokens in the KV memory (about 10x less tokens than usual, so a big improvement in efficiency), as well as recurrent memory - queries the compressed representations in the linear attention state, as shown above. The outputs are then combined using shared normalization denominator. At the same time, the new token's own router decides where its own key and value will be stored for future queries.
 
 Overall, around 90% less memory consumed than regular Transformers, 3.8x decoding speedup over FlashAttention-4 at 64k context for 2B model (still need to demonstrates this works more broadly at scale I think).
+
+## H-Net
+
+From the same research lineage and Cartesia AI:
+[Dynamic Chunking for End-to-End Hierarchical Sequence Modeling](https://arxiv.org/abs/2507.07955) (ICLR 2026)
+
+H-Net compresses input sequence into fewer representations, process representations with deeper network, and then reconstruct original resolution.
+
+![414](assets/Efficiency/file-20261224115524843.png)
+
+Tokenization - usually trained separately from the language model, segmentation rules **fixed** during language-model training, tokenizer cannot directly optimize segmentation for downstream prediction accuracy.
+
+Increasing sequence length 4x corresponds to 16x more pairwise attention computation with vanilla Transformer and 4x more token-wise computation (linear projections and MLP). H-Net asks rather than tokenization if you can start with raw bytes, compress them internally, and use most of model's computational capacity for compressed sequence.
+
+**Encoding**
+
+Start from an input of 8 bytes. Can use embedding table that maps each of 256 bytes to an embedding: $W_{\text{emb}}\in\mathbb R^{256\times512}$, such that $x_t=W_{\text{emb}}[B_t]$ and the resulting tensor is $X\in\mathbb R^{8\times512}$
+
+Pass these embeddings through a shallow encoder: $\hat X=\mathcal E(X)$
+This is very interesting. The encoder produces contextualized representations, where the subsequent token representations are informed by the previous tokens (the full sequence up to that token). Note that the full sequence length remains unchanged ($\hat X$ is the same length as $X$), it's just that the following representations encode information from multiple preceding bytes.
+
+ex. A built from A, B built from AB, C built from ABC, etc.
+
+State space models are able to process each byte efficiently while building up contextual information, as they continuously update an internal state as they process the sequence. Previous state plus current byte produces the new state $s_t=f_\theta(s_{t-1},x_t)$, while the new token  representation comes from the new state $\hat x_t=g_\theta(s_t)$ (feels kind of like an LSTM). The paper specifically uses Mamba-2 encoders - recurrent compression mechanism is very good at building representations that summarize multiple preceding inputs. This is key to the whole idea of compression itself (learn from context)!
+
+**Dynamic chunking**
+
+Imagine you have a new contextualized embedding vector: $\hat X= \begin{bmatrix} \hat x_1 \cr \hat x_2 \cr \vdots \cr \hat x_8 \end{bmatrix}$
+Now the neural network can decide what positions should be moved downstream to expensive main network, or when a new chunk should begin, via a **routing module.** For example, the representations of the byte characters within a word might be very contextually similar, but when there is a space between words, the representations may change a lot. The paper identifies this by comparing adjacent embeddings using learned projections.
+
+$$
+q_t=W_q\hat x_t, \quad k_t=W_k\hat x_t
+$$
+
+So for each byte token, we pass through a new query and key matrix to recover a new key/query  vector. But rather than comparing every query vs. every key, we only compare current query $q_t$ with previous position's key $k_{t-1}$ (since we only need to detect when a new chunk should occur).
+
+Calculate cosine similarity $\frac{q_t^\top k_{t-1}} {\Vert q_t\Vert\Vert k_{t-1}\Vert}$, which outputs scaled dot product between [-1, 1] , and then convert this into boundary probability $p_t= \frac12 \left( 1- \frac{q_t^\top k_{t-1}} {\Vert q_t\Vert\Vert k_{t-1}\Vert} \right)$, which is between 0 and 1. A cosine similarity of 1 -> boundary probability of 0, cosine similarity of -1 -> boundary probability of 1, so  basically very distinct tokens will have a higher likelihood of a boundary probability. Importantly, the neural net learns through $W_q$ and $W_k$ what contextual changes require additional computation.
+
+Usually a boundary rule is set: $b_t=\mathbb 1[p_t\geq0.5]$, where the first position is always selected $p_1 = 1$ (i.e. the first position is always the start of a "new chunk"). From this, you can get a binary mask over the token sequence, (0s and 1s denoting when to add boundaries) - from this the router knows where the expensive network should perform update.
+
+Next is **downsampling**, which is to condense all those separate byte tokens into a single representation for the downstream neural network to be able to use. A naive approach could be simple averaging of all elements inside a chunk. The paper instead directly selects for representations at the boundary, $Z=\hat X[\mathbf b=1]$, such that it will use only the first representation within each chunk! This appears like it is discarding information, BUT:
+- Encoder has already processed the previous bytes and contextualized it in the latest representation - encoder only puts in information for previous tokens, since H-Net is causal.
+- Residual connection - all original encoder outputs are kept in a separate pathway for residual connection.
+
+This compressed sequence is then passed into the main computationally expensive part of the architecture, $\hat Z=\mathcal M(Z)$. The main network can alternatively be a standard Transformer, state space model, or even an H-Net (recursive H-Nets!). The main advantage of this whole preceding procedure is that you now have much less tokens you need to process (though the gains must be compared to BPE tokenization). A compression factor of 10x, for example, can have up to 100x attention pair reduction relative to native attention over bytes.
+
+**Dechunking**
+
+Finally, after passing through the main transformer, we need to dechunk back to original set of representations. Dechunking starts with the **smoothing module** - during routing module, routing is discrete (basically an index variable chosen from $p_t$), which is problematic for gradient based training. So a tiny change in routing probability can cause a very different chunking decision.
+
+Paper introduces: $\bar z_a=P_a\hat z_a+(1-P_a)\bar z_{a-1}$
+where $P_\alpha$ is boundary probability of chunk $\alpha$, $\hat z_a$ is main network output, and $\bar z_{a-1}$ is previous chunk's smoothed output from the neural network.
+
+The idea is that if the router is very confident this is a meaningful boundary, $P_\alpha$ is very high and the new representation will be used almost entirely. Otherwise, it will use more of the previous representation (i.e. that means the representation likely is part of the same ongoing chunk).
+
+ex. if there are three compressed tokens, and the main network outputs 10, 15, 20, for each of them, and the boundary confidence is 1.0, 0.9, and 0.2, then the following chunked representations will be as follows: 1(10), 0.9(15) + 0.1(10) = 14.5 (mostly still the second token's embedding because it is classified by the router as a different chunk), and then 0.1(20) + 0.9(15) = 15.5 (because the router has still classified it as part of the second chunk).
+
+From there, we are able to restore original sequence length via **upsampling**, combining our original boundary indicators with our newer compressed tokens. Given $b=[1,0,1,0,0,1,0,0]$, we can take cumulative sum:
+
+$$
+a_t=\sum_{j=1}^{t}b_j, \quad \Longrightarrow \quad a=[1,1,2,2,2,3,3,3]
+$$
+
+Then applying $\tilde z_t=\bar z_{\sum_{j=1}^t b_j}$, we get: [10, 10, 14.5, 14.5, 14.5, 15.5, 15.5, 15.5]
+
+One other mathematical trick used to improve gradient propagation is to define confidence of each routing decision as:
+
+$$
+c_t= \begin{cases} p_t & b_t=1 \cr 1-p_t & b_t=0 \end{cases}
+$$
+
+So $c_t$ is always positive and always above 0.5, but it is near 1 when high confidence and near 0.5 when low confidence. Then, we have $\mathrm{STE}(c_t) = c_t+\mathrm{stopgrad}(1-c_t)$, where during the forward pass it acts like a constant but during the backprop pass it behaves more like a variable. ex. when $c_t=0.8$ we have STE(0.8) = 1 always, but when we take the derivative, the second term is always zero, and the first term is preserved as 1.
+
+After upsampling, we have reconstructed representations $\tilde z_t$, the paper then multiplies each representation by its STE confidence $z_t^{\mathrm{out}}=\mathrm{STE}(c_t)\tilde z_t$. During forward pass, this doesn't change anything, so the outputs of the reconstructed representations are fixed, however during backprop, treating $\tilde z_t$ as fixed for this gradient path, the gradients are exactly $\tilde z_t$, as $\frac{\partial z_t^{\mathrm{out}}}{\partial c_t}=\tilde z_t$.
+
+Now you have reconstructed sequence to original length, but many of the positions now have identical upsampled representations. The residual connection comes in handy here, because you can combine the upsampled representation with the original contextualized byte embedding, as so: $u_t=\tilde z_t+W_{\text{res}}\hat x_t$
+
+Even though two tokens may receive the same coarse representation, they still have their original distinct fine-grained representations - decoder then processes the combined sequence $Y=\mathcal D(U)$. And then the output projection produces a probability distribution over next byte:
+
+$$
+P(B_{t+1}\mid B_{\leq t}) = \mathrm{softmax}(W_{\text{out}}y_t)
+$$
+
+**Training objective**
+
+The main technical consideration of the router is similar to the one for Ark, which is that without any bounds, the network could learn to retain every byte-level representation and avoid compression - alternatively it could instead just compress too much and then lose info. So like in Ark, they introduce a target compression ratio or loss ratio.
+
+ex. let's say you want to compress the sequence by sixfold. The retention fraction is $F=\frac1L\sum_{t=1}^{L}b_t$, and the average boundary probability is thus $G=\frac1L\sum_{t=1}^{L}p_t$. The ratio loss equation can be defined as:
+
+$$
+\mathcal L_{\text{ratio}} = \frac{N}{N-1} \left[(N-1)FG+(1-F)(1-G)\right]
+$$
+
+where $\frac{\partial\mathcal L_{\text{ratio}}}{\partial G} = \frac{N}{N-1}(NF-1)$. When F > 1/N, that means the gradient is positive, which has the effect of wanting to reduce boundary probabilities. When F < 1/N, gradient is negative, so effect is to increase boundary probs.
+
+So the overall training objective here is just the original autoregressive objective plus a certain weighted ratio objective. $\mathcal L= \mathcal L_{\text{autoregressive}} + \alpha\mathcal L_{\text{ratio}}$. In this case, the paper uses $\alpha = 0.03$. Now the model can identify where to place boundaries using next-byte prediction objective along with some compression regularization.
+
+**Two-stage H-Net** - can put recursive H-Nets inside each other, for example the first stage can retain whitespace and early characters in words, second stage can then capture larger words and multiple-character patterns.
+
+In summary, while Ark is mainly targeting reducing the quadratic attention computational cost, H-Net is instead aiming to reduce the amount of tokens you need to process in the beginning at all, so that you can overall use less tokens for both attention and FFN.
+
+
+
+
