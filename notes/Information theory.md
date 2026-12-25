@@ -75,7 +75,7 @@ $$
 
 where $T_U(p)$ is the number of computational steps required for termination.
 
-Closely related to: **Universal/Levin search**
+Closely related to: **[Universal/Levin search](https://www.scholarpedia.org/article/Universal_search)**
 - A method for solving inversion problems - execute all candidate programs concurrently through weighted interleaving (dovetailing) on a Turing machine, allocating computational steps according to weight $2^{-|p|}$ until one executed program manages to solve it.
 - If exists program p of length l(p) that can solve problem in time time(p), then universal search will solve problem in a time $2^{l(p) + l}\text{time}(p)$ at most. i.e. exponential explosion of computational cost in algorithmic complexity $l(p)$ of the fastest solver.
 - Motivated by Occam's razor - before executing program, don't know whether it solves problem/terminates/how long it takes, only thing known is program length. So this is the prior for distributing computation. Connects computational resource allocation directly to algorithmic description complexity (assuming certain optimality conditions hold.)
@@ -239,3 +239,20 @@ Also a note on the arbitrary distinction between compiler and input. The blog di
 In *Universal Artificial Intelligence*, Marcus Hutter provides full formal approximation of Solomonoff induction called AIXI-*tl* - can always return an answer in a finite amount of time, but this time is usually extremely long and *doubles* with every bit of data. Another idea is to use randomness, or Monte Carlo method - can't test every single hypothesis so we have to choose an unbiased subset - different ideas like evolutionary algorithms. Mathematician Jürgen Schmidhuber proposes a different probability weighing that gives high probability to hypotheses that can be quickly computed (very relevant to molecular dynamics here!!) Much faster, but risks the assumption that faster algorithms are inherently more likely. In our case, since we care more about speed than absolute accuracy, this may be a tradeoff we are willing to make - we don't really aim to recover the full truth but rather an approximation of it that can be useful enough, but it must be fast/computationally tractable enough.
 
 > So, what’s next? To build our AI truth-machine, or even to find the precise truth to a single real-world problem, we **need considerable work on approximating our recipe**. Obviously a scientist cannot presently download a program to tell him the complexity of his hypothesis regarding deep-sea life behavior. But now that we know how to find truth in principle, mathematicians and computer scientists will work on finding it in practice.
+
+## Speed Prior
+
+From [The Speed Prior: A New Simplicity Measure Yielding Near-Optimal Computable Predictions](https://people.idsia.ch/~juergen/coltspeed/coltspeed.html)
+Solomonoff's prior only looks at hypothesis length, where each bit will halve the probability, and pays no attention to runtime -> uncomputability!
+
+Levin complexity represents the lowest cost of any program $p$ that has minimized over both length and the log of runtime. If you turn that cost into a weight, you recover Schmidhuber's speed prior, wherein each doubling of runtime also halves the probability. A program that has run for a very long time contributes very tiny probability, so you can forfeit the small error and stop waiting for it -> this makes the problem computable! Gets you a "near-optimal" guarantee, but not exactly optimal. Based on the assumption that explanations cheaper to compute - physics seems to occupy this middle ground where the laws are very concise but extremely expensive to simulate. Schmidhuber argues if our universe is simulated, then quickly computed universes would be more likely (interesting.. or the other hypothesis is just that the other universe has vastly more computable resources than us, so it is trivial for them to simulate.)
+
+If we are to map all of the different definitions together:
+
+|                     | Best single program   | Sum over all programs                       |
+| ------------------- | --------------------- | ------------------------------------------- |
+| **Length only**     | Kolmogorov complexity | Solomonoff prior                            |
+| **Length and time** | Levin complexity      | Speed Prior ($S_{Kt}$ is the closest match) |
+
+Shared ancestor of Levin complexity and Speed Prior is Levin search - it runs all programs in parallel, giving shorter ones more time - in phase $i$ each program gets about `2^(i - length)` steps - then a program finishes around phase `length + log₂ time`, which is precisely the Levin cost.
+
