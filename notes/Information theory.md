@@ -381,3 +381,151 @@ This can be thought of as the log inverse of the "proportion" of $M$ of the full
 An example of negentropy is a partially scrambled Rubik's cube - using distance from solved entropy, a cube that is 10 moves from solved (which is composed of many different microstates) is quite far from the maximum entropy of 26 moves from solved (the total set of entropy, the total set of possible microstates in the system) and therefore has large negentropy ("reduction" of entropy intuitively).
 
 More concretely, if a file has 3KB in size, but can be losslessly compressed to 1KB, then file has 1KB of entropy (think "inherent entropy") and 2KB of negentropy (cancellation of entropy) - as the highest entropy file you can store in that space is incompressible 3KB!
+
+## Infinite entropy
+
+Inspired from **[Dealing with infinite entropy](https://www.lesswrong.com/posts/yJorhsuEKCbYrycav/dealing-with-infinite-entropy)**
+
+Many things require treatment of infinite states, or otherwise continuous parameters. How do you apply entropy (finite number of bits to uniquely distinguish a state) to continuous state spaces?
+
+Take the example of the Guess Who? game, where you extend to guessing from infinite number of cards - in this case you would need infinite number of questions in the limit to narrow this down to a single card. (Precisely, log of infinity which is still infinity). So therefore each card would be represented by an infinitely long string -> have infinite entropy (e.g. chooseany real number between [0,1]).
+
+If you tend to choose numbers on the left side way more than numbers on the right, then it should take fewer questions to narrow down to chosen number, even if the number is not exact. Use finitely many bits to distinguish among *sets* of states (maybe just another disambiguation of macrostates). In the real world, any measurement of continuous parameter only yields a number with finite precision, so you can only assess by looking to see if it is within a given set to get some sense of finite measurement precision.
+
+You could also just assign a unique binary string for each state, and then determine what happens to the equations set out for entropy when you scale up number of states to infinite amount - are there some "infinites" bigger than others?
+
+One useful frame of mind here is to think of a dart board, where you are aiming for the bullseye and want to figure out the chance of hitting it - in theory the circle contains infinite number of points, each of which has "0% chance" of being hit with a dart - but the dart will hit the board at some point. You can use a continuous function $p(x)$ over range of all possible outcomes, and then use an integral $\int_{a}^{b} p(x)\thinspace dx$ to sum over the probability that an outcome is captured within a certain interval. This allows you to kick your way around the idea of "infinitesimal probability". $p(x)$ is like the limit of a sequence of discrete probability distributions $P_n$. It also works well for ratios, even as all probabilities will approach zero in the limit, you can still define $\frac{p(a)}{p(b)}$, such that the resulting ratio is a nice finite number - you can still now be able to tell that $a$ is twice as likely as $b$.
+
+This same vein of thought can be applied to "continuous entropy distributions" - a continuous function that tells you something about how you can compare the entropy at individual values. Say states on $x$-axis occur according to the continuous prob distribution $p(x)$, and we want to figure out what is the binary string that corresponds to a specified $x*$. We can do an iterative "binary search" process where we first determine the value on the x-axis that cuts prob mass of $p$ in half, then consider that half and cut probability mass in half again, and so on and so forth. We can iterate on this process for a defined amount of time, and get better and better precision on where $x*$ really sits. Classic BinSearch algo, except for continuous spaces!
+
+![](https://res.cloudinary.com/lesswrong-2-0/image/upload/v1677645477/mirroredImages/yJorhsuEKCbYrycav/vnzyhqwv13tjtprtxz0i.gif)
+
+Say you have two different specific values of $x$ - eventually they will be split across different sides of $a_n$, and have different binary strings corresponding to their location. So to get within a distance $\epsilon$ of x, you only need finite number of bits - but also given fixed $\epsilon$, the number of bits we need is different depending on $x$. If $p(x)$ is large, then you'll have large probability mass, and require less bits (=mass halvings) to get within $\epsilon$ (since $\epsilon$ is defined in terms of $x$). To see why, note that if a small interval along x-axis contains a lot of probability, then your probability mass halvings tend to be close by that $x*$, because more of the mass itself is concentrated near $x*$ and thus able to pull the dividing line closer.
+
+If you choose a fixed precision $\epsilon$, number of bits required to locate $x*$ depends on the probability density surrounding $x*$ - so with very high fluctuations it becomes difficult to estimate whether $x*$ is within $\epsilon$ of your choice (as an example, imagine a very sharp probability peak right in between your dividing line and $x*$. You want to instead get a measure that relies only on value at exactly $x$. Important to remember that $x$ here is the value being encoded, and the binary string   is your representation of it. But $x$ can be over any interval, such as [0,4], in this example.
+
+Take a step back here to understand what probability density means. Say we have distribution $p$ where $p(1.48) = 0.25$. This means that while $P(X=1.48) = 0$, in other words the probability of exactly getting $X=1.48$ is zero since this is a continuous distribution, we can still have an exact probability density value at that specific point, like so:
+
+$$
+p(x)= \begin{cases} 0.25 & 0\leq x\leq4 \cr 0 & \text{otherwise}. \end{cases}
+$$
+
+Here the probability rectangle has height 0.25 and width 4. As interval shrinks to zero, probability of actually selecting that point approaches zero, but the ratio of probability to interval width remains 0.25. So given $p(1.48) = 0.25$, you could say that events in the region of $x=1.48$ are about as unlikely as any event in a uniform distribution $p_u$ that is equal to $p_u(x) = 0.25$ everywhere. If this is true, what does it say about how many bits needed to pinpoint $x=1.48$ within a range of $\epsilon$? In the limit of $\epsilon$ approaching 0, it is the same number as if the distribution was $p_u(x)=0.25$. Imagine that rectangle where the probability mass is spread over 4 units - then you'd need to halve twice to get to 1 unit around $x$. If it was spread over 2 units (e.g. $p_u(x) = 0.5$), the interval would be 2 units long, and you would need to halve it once to get within 1. At $p_u(x)=1$, would be 1 unit long, and you'd not need to halve it at all. Effectively, you would need to halve it $\log\frac1{p(x)}$ times to get to a range of length 1. In the limit, $p(x)$ behaves the same as $p_u$ so we can pick a fixed $\epsilon$.
+
+Because it only pinpoints $x$ within a fixed range, it isn't exactly the entropy of $x$ - we can instead say it is the "differential" entropy, with a lowercase letter $h$:
+
+$$
+h(x) = \log \frac1{p(x)}
+$$
+
+Expected value is just integrating over all $p(x)$ to get:
+
+$$
+\langle h \rangle = \int_X p(x) \log \frac{1}{p(x)} \thinspace dx
+$$
+
+which would be the differential entropy of all of $p$, not just $x$.
+
+The **differential entropy** of a continuous valued $x$ is the number of bits you need to specify a range of size 1 containing $x$ (whatever that unit 1 may be). To compare with probability distributions:
+
+$$
+P(x=a) = 0, \quad \text{but } P(x=a\pm\epsilon) = p(a) \cdot \epsilon
+$$
+
+$$
+H(a) = \infty, \quad \text{but  } H(a \pm \epsilon) = \log\frac1{P(a \pm \epsilon)} = \log\frac1{p(a)\epsilon} = h(a) + \log\frac1\epsilon
+$$
+
+Pause here for intuition's sake. In the discrete case, it was relatively easier to understand what entropy means, because for your given finite microstate, you just need to calculate how many times you need to halve your full range to get to the microstate, and that is exactly how many bits you need to specify it (equivalently, $\log_{\frac12} p(x)$). Here we are only concerned about probability mass, not density - this approach also works for cases with nonuniform discrete distributions, where if some state has for example probability 1/8, its information content is equivalent to that of one state among 8 equally probable total states, regardless of the distribution of the other probabilities.
+
+In the continuous space, now you have infinitely many microstates distributed, say, uniformly, across [0,8], so the resulting probability *density* (think mass over width) is $p(x)=\frac{1}{8}$. If you divide the space by recursive bits, you get infinitely many remaining microstates within each macrostate, but the remaining probability mass divides into halves - after 3 halvings, we narrow  the possibilities down to 1 unit of interval width. Compare this with another uniform distribution over [0,32] - both of these require infinitely many bits to specify 1 microstate, BUT the second one should have more entropy because there is 4x as much space to look through. Equivalently, to specify a range of 1, the second requires 5 bits, 2 more bits than the first. If you want to specify a range of 1/8, it requires 8 bits, 2 more bits as well than the first. So it will always require 2 more bits than the first distribution.
+
+In some sense, what we care is to separate the information cost of the distribution from the information cost of getting to the right precision (whatever your $\epsilon$ is). Equivalently:
+
+$$
+\begin{aligned} S_\epsilon(A) &=\log_2\frac{8}{\epsilon} \cr &=\underbrace{\log_2 8}_{3} +\underbrace{\log_2\frac1\epsilon}_{\text{Precision cost}}. \end{aligned}
+$$
+
+The above is exactly the equation for $H(a \pm \epsilon) = h(a) + \log \frac1\epsilon$.
+
+For the uniform distribution, we can see that the interval width is exactly $\frac1{p(x)}$. The differential entropy is just the log of that, $h(x) = \log_2 \frac1{p(x)}$, i.e. halvings to reach one unit of width in the uniform distribution (rather than to isolate one state as under the discrete case). It specifically removes the precision cost required to get a desired specific $\epsilon$, or holds it constant. Importantly, the reciprocal of the density isn't itself the entropy - it just gives you the width of an equivalent uniform distribution - taking the log converts into bits.
+
+In the case of the nonuniform continuous distributions, where you have a continuous probability distribution and want to specify a microstate $x$ within an interval of width $\epsilon$ that is sufficiently small, you have: $P(\text{interval around }x)\approx p(x)\epsilon$ (think height at that point times width $\epsilon$).
+
+Now you can apply original discrete information formula to interval, treating as one distinguishable possibility:
+
+$$
+\begin{aligned} S_\epsilon(x) &=\log_2\frac{1}{P(\text{interval around }x)} \cr &\approx\log_2\frac{1}{p(x)\epsilon} \cr &=\log_2\frac{1}{p(x)} +\log_2\frac{1}{\epsilon}. \end{aligned}
+$$
+
+Notice how cleanly it decomposes into the differential entropy (the number of bits required to halve to 1 unit distance length) and the additional precision cost required to narrow down to with $\epsilon$. Another way of thinking about this is $p(x)$ represents how many times it takes to divide to 1, and $\epsilon$ represents how many times it takes to divide from 1 to $\epsilon$. More concretely:
+
+$$
+S_\epsilon(x)\approx \underbrace{\log_2\frac{1}{p(x)}}_{\text{Differential information content}} + \underbrace{\log_2\frac{1}{\epsilon}}_{\text{Precision cost}}
+$$
+
+As $\epsilon \rightarrow 0$, the second term will progressively go to infinity (require infinitely more bits for infinitely higher precision), but first term stays finite. One unit of width is a chosen reference - e.g. if your distribution is only 0.5 wide, then differential entropy can be negative. Isolating the first term:
+
+$$
+h(x)=\lim_{\epsilon\to0} \left[ S_\epsilon(x)-\log_2\frac{1}{\epsilon} \right]
+$$
+
+So continuous differential entropy measures the average information required to identify a microstate to increasingly fine precision, after subtracting information cost attributable to the precision itself.
+
+Now consider the second strategy for taking the limit as set size grows to infinity. Say $p$ is defined over an infinite set of $x$s, $p$ is the limit of discrete probability distributions $P_n(i)$. For entropy of a single state, limit is:
+
+$$
+H(x) = \lim_{n\rightarrow\infty}\log\frac1{P_n(i_x)}
+$$
+
+Note that this is $H$ proper entropy, not differential entropy. Here $P_n$ represents the $n$th discrete approximation of $p(x)$ - in other words, it has $n$ discrete states, but as $n$ goes to infinity, it converges to $p$. Because of discreteness, each value of $P_n$ is finite but gets smaller and eventually goes to zero - resultantly the number of bits needed to pinpoint a single state goes to infinity. The expected value of the entropy also diverges to infinity:
+
+$$
+H(p) = \lim_{n \to \infty} \sum_{i=0}^{n} P_n(i) \log \frac{1}{P_n(i)} = \infty
+$$
+To see why, consider that $P_n(i_x)$ for a uniform distribution is just 1/$n$, so substituting in:
+
+$$
+\begin{aligned} H(p) &=\lim_{n\to\infty} \sum_{i=1}^{n}\frac1n\log_2 n \cr &=\lim_{n\to\infty} n\cdot\frac1n\log_2 n \cr &=\lim_{n\to\infty}\log_2 n \cr &=\infty \end{aligned}
+$$
+
+So while the total entropy diverges, we can still separate it into constituent parts, two of which stay finite. Suppose for example the distribution spans an interval of total width $L$, where we divide into $n$ equally wide discrete sections: $\epsilon = \frac Ln$. For a sufficiently smooth distribution, it follows that $\frac Ln$ is just the "width" of a given segment, and therefore, $P_n(i_x) \approx p(x) \frac Ln$.
+
+If we substitute this into our discrete information equation, we get
+
+$$H_n(x) \approx \log_2 \frac 1 {p(x) \frac Ln} = \log_2 \frac n {p(x) L} = \log_2 \frac 1 {p(x)} + \log_2 \frac 1L + \log_2 n$$
+
+Or for shorthand: $H = h + M + \lim_{n \rightarrow \infty} \log n$
+
+Let's break down these 3 forms very clearly:
+- The differential entropy $h$ returns from above, it is the differential information content representing the underlying probability density at $x$. It asks, if the entire probability distribution were uniform at this particular density, how wide would its interval have to be? Higher local density corresponds to smaller implied uniform interval, and therefore fewer bits required to locate that point to a given precision (unit distance 1). It is finite and only a function of $x$.
+- $M$ depends on how you discretize the continuous space (depends on the width of the interval, i.e. if your interval length is shorter to begin with, the spatial width of each resulting section is much more narrow, and therefore it costs additional bits). So for example, if you have a fixed uniform probability distribution and you halve it, renormalize it, and keep $n$ sections fixed, then $h(x)$ will decrease by 1 bit because prob. density doubles while $M$ will increase by 1 bit since each individual section becomes half as wide.
+- And the third limit is what happens as you increase the number of distinguishable states to infinity, every doubling of $n$ adds one additional bit. Since we approach $n \rightarrow \infty$, this is the term that explodes with number of bits.
+
+To go back to the previous equation in the continuous form: $H_\epsilon(x)\approx h(x)+\log_2\frac{1}{\epsilon}$
+
+If you substitute in $\epsilon = \frac L n$:
+
+$$
+\begin{aligned} H_\epsilon(x) &\approx h(x)+\log_2\frac{1}{L/n} \cr &=h(x)+\log_2\frac{n}{L} \cr &=h(x)+\log_2\frac1L+\log_2 n \cr &=h(x)+M+\log_2 n. \end{aligned}
+$$
+
+and you recover exactly the 3 terms as in the discrete case!
+
+Since $h$ and $M$ are both finite, all of the divergence is contained in the last term, which is independent of both $p$ and the details of limit-taking. So for comparing the entropy of two continuous distributions, you can just inspect $h$ and $M$, ignoring last part:
+
+$$
+H_1 - H_2 = h_1 - h_2 + M_1 - M_2
+$$
+
+Looking at $H_1 - H_2$ will say how many *additional* bits it will take to uniquely distinguish a value from first distribution compared to second, even though it still takes infinite bits to represent each $x$.
+
+If the probability distributions are defined over the same interval and we divide both into $n$ equally wide sections, then the $M$ term also cancels:
+
+$$
+H_1(x) - H_2(x) = h_1(x) - h_2(x) = \log \frac 1 {p_1(x)} - \log \frac 1 {p_2(x)} = \log \frac{p_2(x)}{p_1(x)}
+$$
+
+and this is also exactly what we recovered before, which is saying how much the differential entropy differs between two distributions.
+
+An analogy to think about this is imagine living in an infinitely tall skyscraper, where you cannot see the ground but you can measure your relative height to other skyscrapers. So you can still rank and arrange the skyscrapers by their relative height, even if their absolute height is not known. Each skyscraper's stories correspond to bits of information.
