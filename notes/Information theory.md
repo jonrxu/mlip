@@ -1,4 +1,6 @@
 
+> Information theory must precede probability theory, and not be based on it. By the   very essence of this discipline, the foundations of information theory have a finite combinatorial character. -- Andrey Kolmogorov
+
 ## Shannon entropy
 
 The amount of "information" in a bit sequence is the minimum description length that is required to encode it. Higher regularity in the sequence gives better compression. Understanding something is often **discovering that regularity**.
@@ -256,3 +258,126 @@ If we are to map all of the different definitions together:
 
 Shared ancestor of Levin complexity and Speed Prior is Levin search - it runs all programs in parallel, giving shorter ones more time - in phase $i$ each program gets about `2^(i - length)` steps - then a program finishes around phase `length + log₂ time`, which is precisely the Levin cost.
 
+## Entropy
+
+Inspired by: **[Introduction to abstract entropy](https://www.lesswrong.com/posts/REA49tL5jsh69X3aM/introduction-to-abstract-entropy)**
+
+Entropy - an abstract term that can be represented across many different subdomains including thermodynamics and information theory - applies far beyond one specific universe, and more generally to any system with different states and dynamical laws. The most classical definition of entropy is: **number of bits you need to use to uniquely distinguish it** (again reinforcing the centrality of bits to describing anything you want). This definition does not rely on physical concepts like heat/energy/space/random variables.
+
+Entropy as a property of specific states (microstates) but can generalize to broader categories like macrostates (e.g. average speed of particles in a box, or temperature). A macrostate is then a subset of states, and we are interested in how many possible states there are to distinguish among. First treatment of entropy using only discrete states (there are also ways to handle entropy in continuous space):
+
+**Binary string labels** - labeling which of possible states each system is in using references to individual states - we can generalize this to binary because any alphabet with a finite number of symbols reduces to an alphabet with 2 symbols. Think of each binary string label like barcodes - to distinguish arbitrary objects. There are many different ways to label individual elements, you generally prefer to label with as few bits as possible, or maximally efficient labeling. In accordance, low entropy states are rare because short binary strings are also rare.
+
+![](assets/Information%20theory/file-20261225145829391.png)
+
+A concrete example is Rubik's cube - you can quantify its entropy under this framework. For a solved state of Rubik's cube, it can be represented with an empty string, giving it zero entropy. For a Rubik's cube that has exactly one swivel, there are twelve such states, which can be encoded in strings from 0 to 101 (low entropy). You can say a randomly scrambled Rubik's cube has around $4.3\times 10^{19}$ states, of which the log is 65.2, so a random Rubik's cube state takes about 65 bits to specify.
+
+One way to quantify entropy in this system is how many moves you need to restore cube from its current state to a solved state. This is where the connotation for entropy standing for "order" kind of comes from - ordered states are "rare" in that there are much fewer of them (smaller set) so we can encode them with the smallest strings. Author posits that "order" is quite distinct from entropy - a state is "ordered" to the extent that a short program can describe it. As this is exactly Kolmogorov complexity, it's more precise to say order ~= low Kolmogorov complexity. This is different from abstract entropy, wherein you choose the labels, and any state may get a short one, as long as you are consistent (e.g. giving solved state the shortest label is just a useful choice)! In Kolmogorov complexity, the label must be a program that a universal machine can run to *produce* that state, and you cannot hand out short labels freely because the state's own structure will determine whether or not a short program exists.
+
+Binary string labeling scheme is an absolute lower bound on average (or total) entropy. Sum lengths of the first $W$ binary strings and divide by $W$. Let $S_W$ be the entropy of a set of $W$ states and $l(i) be the length of the $i$th binary string. Then average is by definition:
+
+$$
+\langle S_W \rangle = \frac{\sum_{i=0}^{W} l(i)}{W}
+$$
+
+By looking at above image for first 31 binary strings, we can see that for $W=2^n - 1$,
+
+$$
+W=\sum_{l=0}^{n-1}2^l = \frac{2^n-1}{2-1}=2^n-1 \qquad \Longrightarrow \qquad 2^n = W + 1, \quad n = \log_2(W+1)
+$$
+
+Then, substituting in $W$ into the numerator of above:
+
+$$
+\sum_{i=0}^{W} l(i) = \sum_{l=0}^{n-1} 2^l \cdot l,
+$$
+
+you can sum all the lengths $l(i)$ by breaking it up into terms of each length $l$ and multiply by the number of strings of that length, which is $2^l$. (As a short example, take l=4, then there are 2^4 different permutations of 0/1, each with length 4, so total length is just $2^4 \times 4$). This sum has a closed form with some algebraic manipulation:
+
+$$
+\sum_{l=0}^{n-1} 2^l \cdot l = 2^n (n-1) - 2^n + 2
+$$
+
+Now substituting the closed form into the numerator of the original equation:
+
+$$
+\langle S_W\rangle=\frac{1}{W}\sum_{l=0}^{n-1}2^l\cdot l = \frac{(n-2)2^n+2}{W}
+$$
+
+We can now substitute in $W + 1$ for $2^n$:
+
+$$
+\begin{aligned} \langle S_W\rangle &=\frac{(n-2)(W+1)+2}{W} \cr &=\frac{nW+n-2W-2+2}{W} \cr &=\frac{nW+n-2W}{W} \cr &=\frac{nW}{W}+\frac{n}{W}-\frac{2W}{W} \cr &=n+\frac{n}{W}-2 \cr &=n-2+\frac{n}{W}\end{aligned}
+$$
+
+Then finally substitute back in $n = \log_2(W+1)$, we get:
+
+$$
+\boxed{ \langle S_W\rangle =\log_2(W+1)-2+\frac{\log_2(W+1)}{W} }
+$$
+
+This is exact when $W=2^n - 1$ and $\langle S_W\rangle$ is monotonic, and otherwise an inequality - here, log grows fairly slowly, so this is saying intuitively that the average entropy increases with the log of the total number of binary string states that you are encoding. In the limit, this can be simplified considerably to: $\langle S_W\rangle = O(\log W)$.
+
+**Yes/no questions** - another way to use bits to distinguish states, kind of a top-down approach in comparison to the previous approach which is more of a bottom-up approach (encode the distinctive state directly with a series of binary digits, the more binary digits, the more particular you can get). Each yes-no question is designed to eliminate around half of the remaining possible options. Say you start with $W = 2^n$ cards, this will require $n$ questions, and then you will use $n$ bits of information to pinpoint a state, making your entropy equal to $n=\log(W)$. This is very much akin to the probability distribution in LLMs, where you have this fixed probability space and you can divide it by asking increasingly particular questions like is first letter "f", is second letter "i" given "f", etc. The entropy is the same for every specific card - and you never assign a card zero entropy.
+
+![](https://res.cloudinary.com/lesswrong-2-0/image/upload/v1674267418/mirroredImages/REA49tL5jsh69X3aM/k7asndjp0qkchc5j7sj1.gif)
+
+Usually better for macrostates, because you just care about assigning entropy to a microstate and therefore checking which macrostate it is in, calculate number of possible microstates that are enclosed within this macrostate, and then take the log.
+
+For example, if a Rubik's cube is in macrostate of being one move away from solved, then there are 12 microstates in this particular state, and so macrostate has entropy of $\log(12) = 3.58$ bits - the macrostate for "only one face is solved" has significantly more entropy because there are many more microstates that correspond to this macrostate. A more physics based example: more temperature means increased number of microstates.
+
+The binary string model gives $O(\log W)$ entropy, but the yes/no model gives precisely $\log(W)$. In general the binary string model gives on average -2 bits lower than the yes/no model (you can see it in the formula above, the average is about $\log(W)-2$). The difference stems from the fact that the binary string method uses strings of all length *up to* $\log(W)$, whereas the yes/no model uses only strings of exactly length $\log(W)$.
+
+If you had states labeled with shorter strings, you would sometimes reach end of binary string before all $\log(W)$ divisions. In this case, you would need to know that this is the termination of the string, so there would have to be a *third* piece of information besides just yes/no or 1/0, which is "all done". It's equivalent to the finite binary strings need to have a special terminating character at end - so minimum average number of bits need to distinguish state depends on handling a whole label and knowing the full label, or whether you need to query for the label one bit at a time and determine if the full label has been received. So no free lunch in this case.
+
+**Bit** - a more abstract thing representing the notion of cutting sets of states in half (the act of narrowing down something, or specifying something). More commonly understood as a "unit" of computer storage, but in general a state having a bit just means there is an alternate way for a state to exist. Bit ~~ degree of freedom that has 2 possible values. You can think of the bit as the "switch" which corresponds to 1 bit of information (entropy). If 99% of states have switch on and 1% have it off, then the switch has much less than 1 bit, and in the trivial case of 100% states being in one state, it is zero bits.
+
+Many cases where states are not equally likely, so they won't fit in our simplified model above. If there are infinitely many states, also problematic. Calculating average entropy in this scenario, you take standard expected value:
+
+$$
+\mathbb{E}[S_X] = \sum_{x \in X} p(x)S(x)
+$$
+
+Here $S$ is entropy, $X$ represents all possible states $x$, $p(x)$ is probability of each state. If $p$ is uniform and size of $X$ is $W$, then the minimum average entropy is what we already calculated above - but if $p$ is not uniform (as is the case with LLM tokens), then you can try to give the most likely states the shortest strings, this can give an average entropy that is arbitrarily small (depends on how non-uniform $p$ is).
+
+In the case of the yes/no model, instead of picking questions to reduce the number of options in half, you would aim to cut probability mass in half. But now labels are not same lengths, wouldn't one need an "end of string" character...? But you still preserve a binary choice here, because say the answer is yes, then the first bit of all strings refers to the answer 1, second refers to all remaining states, so no card just has 0. The generalized requirement for the yes/no model is that no binary string label of a state can be a **prefix** of a second state's label (a la 3b1b). e.g. if a one state's entire label is just 1, then no other label can be "1" or start with "1". Therefore, you can use different-sized labels without having an 'all done' symbol - if bits match a whole label, they are not a prefix of any other label (this is the generalized form that 3b1b is talking about here, if you exclude the EOS token). So you know that the bits must refer to label they already match with so far. So using different sized labels in "prefix code" can reduce expected entropy in cases where states aren't equally likely.
+
+Under this framework, for a given probability distribution $p(x)$ over states, encoding that minimizes the average entropy uses strings that have 1 bit for every halving it takes to get to $p(x)$. We use labels so that $S(x)=\log\frac{1}{p(x)}$ and therefore our expectation is:
+
+$$
+E[S_X] = \Sigma_{x\in X} p(x) \log \frac{1}{p(x)}
+$$
+
+Notice that this is exactly the LLM average entropy, or Shannon entropy! If you take the log power of 2, then:
+
+$$
+\log_2\frac{1}{p(x)} = \log_{\frac12}p(x) = -\log_2p(x)
+$$
+
+So we have recovered Shannon entropy from first principles. Even with macrostates of unequally-likely microstates, we can still represent this entropy as # of yes/no questions to get to a microstate, but now it is just an *expected value*, not exact. (This is also in agreement with LLMs, in principle you can represent the expectation with an average number of bits including decimals.)
+
+So just a quick recap of all the different types of entropy that we've covered: firstly, we had set of equally likely states, and we preferentially gave some of them shorter binary strings so they required fewer bits to refer to (but now you have to encode some kind of termination at the end of these shorter strings). After that, we have sets of equally likely states that have no distinction among them, we just care about how many (fixed number of) bits are needed to single out 1 state. Now, in the case of unequally-likely states like for example tokens in a probability distribution, we assign prefix codes in relation to their probability, so that we can minimize expected number of bits we need to describe state from distribution.
+
+**Negentropy** - potential for state (micro or macro) to be higher entropy (defined as max entropy minus state entropy):
+
+$$
+J(x) = S_{max} - S(x)
+$$
+
+Negentropy is function of max possible entropy state - so determined by entire collection of states in system. ex. if B has twice as many states as A, then any state in both systems (A $\cup$ B) will have 1 more bit of negentropy in B.
+
+For systems with infinite number of states, $S_{max}$ is infinite, since $S(x)$ is finite for every state, every specific state has infinite negentropy. If all states are equally likely, then they all have equal entropy -> zero negentropy.
+
+Maximum possible entropy of a macrostate - is the whole set of states (i.e. dividing it into subspaces always reduces the entropy of each of the resulting macrostates relative to the whole) - negentropy of macrostate $M$ is then how many halvings it takes to get from whole set of states to $M$ (i.e. if you cut in half once, you add a bit to the sequence describing what subset you are in, your resulting entropy decreases by a bit, so your negentropy goes up by 1). Negentropy can alternatively be viewed as the number of bits "already" specified for $M$, and entropy can be viewed as bits remaining to specify to distinguish microstates.
+
+If a system has infinite number of microstates, then macrostate could have finite or infinite negentropy -> a macrostate made of a finite number of microstates would have infinite negentropy (in other words, you need to divide the full set by basically infinite number of times to recover it). But a microstate that was one quarter of of the total infinite set of states has  negentropy of 2 (you can divide the total set a finite number of times to recover this microstate). If the states are not equally likely, then macrostate negentropy is not in terms of number of microstates but probability mass, as before. More generally, negentropy of a macrostate $M$ is:
+
+$$
+J(M) = \log\frac{1}{p(M)}
+$$
+
+This can be thought of as the log inverse of the "proportion" of $M$ of the full set, so you can think of it as how many times you need to "divide" in two in order to get to the rough proportion of $M$. You can really think of negentropy as the **entropy of $M$ itself** if $M$ was a macrostate itself!
+
+An example of negentropy is a partially scrambled Rubik's cube - using distance from solved entropy, a cube that is 10 moves from solved (which is composed of many different microstates) is quite far from the maximum entropy of 26 moves from solved (the total set of entropy, the total set of possible microstates in the system) and therefore has large negentropy ("reduction" of entropy intuitively).
+
+More concretely, if a file has 3KB in size, but can be losslessly compressed to 1KB, then file has 1KB of entropy (think "inherent entropy") and 2KB of negentropy (cancellation of entropy) - as the highest entropy file you can store in that space is incompressible 3KB!
