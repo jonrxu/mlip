@@ -242,6 +242,68 @@ In *Universal Artificial Intelligence*, Marcus Hutter provides full formal appro
 
 > So, what’s next? To build our AI truth-machine, or even to find the precise truth to a single real-world problem, we **need considerable work on approximating our recipe**. Obviously a scientist cannot presently download a program to tell him the complexity of his hypothesis regarding deep-sea life behavior. But now that we know how to find truth in principle, mathematicians and computer scientists will work on finding it in practice.
 
+## Theories of complexity
+
+- **Solomonoff** - formulate as a prediction task over following bit sequences - add up $2^{-l(x)}$ over all programs that output $x$, where $l(x)$ is the length of the program
+- **Kolmogorov** - asks how much information is contained in $x$, answer is the shortest program that outputs $x$
+- **Chaitin** - very similar, what makes a string $x$ random, answer is the program cannot be shorter than itself
+
+Kolmogorov's original formulation defined complexity with a program that was not prefix-free, machine was told "for free" where each ended. But this inherently blocks probabilities because it won't sum to 1 - in other words, if you generate sequences A and B where one is the prefix for another, you cannot tell which it is. The fix is to require that programs are prefix-free - such that the budget is exactly 1, weights are now valid probabilities.
+
+Levin - **coding theorem**: $K(x) = -\log_2 m(x) + C$, where $m(x)$ is the Solomonoff sum over all programs that output $x$ and halt
+- Why sum? Because given multiple programs that can output the data, you don't know which program is actually behind the data, so you count each one in proportion to its probability - and you can add probabilities for mutually exclusive events
+- Kind of unintuitive because $m(x)$ adds up infinitely many different programs that solve for $x$, while $K(x)$ should only give you the shortest program - but actually the summation over all programs change the answer by at most constant # of bits. This is very powerful: it says that there is a **constant factor separating the shortest program from the weighted sum of all possible programs that give $x$**.
+
+Mathematically:
+
+$$
+\max_{p:U(p)=x}2^{-|p|} \quad \approx \quad  C \sum_{p:U(p)=x}2^{-|p|}
+$$
+
+Why is this true? Suppose a contradiction, the long programs for $x$ add up to way more than the shorter one's weight. The fact that so many different programs produce the same object is **itself a regularity that can be exploited** with a different compiler. So the compiler's length is the main part of the constant (this constant can be quite large, but negligible when $K(x)$ is sufficiently large). Levin proved that Solomonoff's sum is bounded on the lower side by Kolmogorov complexity and on the upper side by some constant times Kolmogorov's complexity.
+
+$$
+2^{-K(x)} \leq m(x) \leq c2^{-K(x)}
+$$
+
+A concrete example would be: doing a series of random coin flips, where $m(x)$ is the chance that it outputs $x$ and halts. If shortest program for $x$ has 50 bits, coin flips will hit with probability $2^{-50}$ (shortest program is just algorithmic randomness), so $m(x)$ is obviously at least that number. The main question is if $m(x)$ can be a lot bigger, i.e. it has many long programs.
+
+$$
+K_U(x)\leq-\log_2m_U(x)+O(1)
+$$
+
+Say for example that $x$ has $2^{50}$ programs of 100 bits each - so collectively weigh $2^{50} \times 2^{-100} = 2^{-50}$. In other words, $x$ is as likely as something with a 50-bit program while the shortest bit program is 100 bits. With a new decoder, we can reduce the program to make $x$ to at most 50 bits plus some constant.
+
+First, we can run every finite binary string in order like so: $\epsilon, 0, 1, 00, 01, 10, 11, 000, ...$ Use dovetailing to run all the algorithms progressively in parallel. Where a simulation halts, record program and output exactly once. Accumulate total probabilities for all discovered programs for $x$, such that the accumulated probability approaches $2^{-50}$. Every time the number of discovered programs doubles, the number of bits decreases by 1.
+
+**Dovetailing** - run 1 program for 1 step, then 2 programs for 1 step, then 3 programs for 1 step - if you had every program run only 1 step, then you would never get past the first round, as each round would take an infinite amount of time, so you instead stagger out the steps so each round you add progressively more steps - another option is to organize programs up to bit length, so in other words do programs up to 1 bit for 1 step, then 1 bit + 2 bits for 1 step, then 3 bits, etc.
+
+Whenever the accumulated probability crosses threshold $2^{-k}$, for $k \geq 0$, allocate new binary string of length $k+1$ that decodes to $x$. For example, in a simplified example where your programs $x$ cross $\frac 14$, you would allocate a 3-bit string (note that this ensures that every time you book a new number you are reserving only half of the total "probability" share that the programs have, this is necessary because we are giving the same output multiple labels over time.) For the example we are working with, once programs discovered crosses $m(x) \geq 2^{-99}$, you would allocate an ID of 100 bits. When all $2^{50}$ programs have been discovered, can allocate an ID with 51 bits - this can be assigned now to $x$ without conflicting with other descriptions.
+
+So our cumulative requests for $x$ have lengths: 51, 52, 53... So their total weight is at most:
+
+$$
+\begin{aligned} W(x) &=\sum_{l=51}^{\infty}2^{-l} \cr &=2^{-51}+2^{-52}+2^{-53}+\cdots \cr &=\frac{2^{-51}}{1-\frac12} \cr &=2^{-50} \end{aligned}
+$$
+
+Therefore, $W(x) \leq m_U(x)$. If we instead did not add one bit to every ID bit sequence, you would end up with a bound of 2$m_U(x)$ instead.
+
+With the Kraft-Chaitin allocation algorithm, you can transfer ID requests into binary strings. Whenever a request for allocation arrives with params $x$ and $l$, find longest string $w$ that is less than $l$, remove $w$ from your available pool, add $w1$ into $F$ and replace $w$ with $w0$. Once $w$ has same length as $l$, then assign $w$ to $x$, and record $(w,x)$ in $A$. Notably, all free/allocated prefixes are mutually prefix-free and there is at most 1 free prefix of each length.
+
+Lastly, we can proceed to defining the actual decoder, which is given input $w$ - executes all preceding algorithms deterministically until allocation algorithm assigns $w$ to some output. Will assign to $x$ when the allocation procedure above gives $(w,x)$.
+
+Therefore the only thing you need to provide to this decoder is this 51-digit number. The entire search process otherwise is built into it. The decoder will then simulate all possible programs using dovetailing, accumulate probabilities for every discovered output, then assign prefix-free labels whenever outputs cross a probability threshold, check whether each newly assigned label match 51-bit string, when it finds a match, returns corresponding output $x$ and halts.
+
+If you do not provide the 51-bit string, it will discover outputs and assign labels, and keep going forever. The 51-bit string specifies exactly which book we want (the stopping point for when the search *itself* should end, i.e. the completely exhaustive algorithm search should stop exactly on this 51-bit string). The more we search, the more evidence we accumulate that our program is in a more selective group. So it turns the actual *search process* for the algorithm into its own algorithm, with the ID for when the search process concludes as the ID for the algorithm itself.
+
+Importantly, while this search process is exhaustive, it is a fixed-length algorithm, so it does not scale with your $x$.
+
+$$
+K_U(x)\leq K_D(x)+c_D
+$$
+
+where $K_U$ is the optimal universal prefix-free machine, and $D$ is the fixed prefix-free decoder.
+
 ## Speed Prior
 
 From [The Speed Prior: A New Simplicity Measure Yielding Near-Optimal Computable Predictions](https://people.idsia.ch/~juergen/coltspeed/coltspeed.html)
