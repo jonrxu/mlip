@@ -1,5 +1,5 @@
 
-> Information theory must precede probability theory, and not be based on it. By the   very essence of this discipline, the foundations of information theory have a finite combinatorial character. -- Andrey Kolmogorov
+> Information theory must precede probability theory, and not be based on it. By the very essence of this discipline, the foundations of information theory have a finite combinatorial character. -- Andrey Kolmogorov
 
 ## Shannon entropy
 
@@ -308,6 +308,19 @@ where $K_U$ is the optimal universal prefix-free machine, and $D$ is the fixed p
 
 From [The Speed Prior: A New Simplicity Measure Yielding Near-Optimal Computable Predictions](https://people.idsia.ch/~juergen/coltspeed/coltspeed.html)
 Solomonoff's prior only looks at hypothesis length, where each bit will halve the probability, and pays no attention to runtime -> uncomputability!
+
+Formally:
+
+$$
+M(x) = \Sigma_{\text{program prefix p computes output starting with x}} 2^{-l(p)}
+$$
+$M$ here is universal, meaning it incorporates every computable probability distribution as possible explanation of data (all bit sequences!). For all $x \in B^*$: $M(x) \geq c_\mu \mu(x)$, meaning for every probability distribution $\mu$, there exists constant such that universal prior assigns every bit string at least $c_\mu$ times probability assigned by $\mu$. This property is called **multiplicative dominance**.
+
+Universality is lower-bound guarantee - can never underestimate probability of observed sequence by a factor greater than $c$ - but can assign way more probability than $\mu$
+
+Constant $c_\mu$ is derived from Kolmogorov complexity of true distribution. In fact, we can get dominance guarantee of $M(x) \geq 2^{-K(\mu) - O(1)} \mu(x)$, where $O(1)$ accounts for fixed overhead. Intuitively, this means that even with universality (Epicurus's principle), Occam's razor still applies - for a true distribution with low complexity, corresponding guaranteed factor is higher. Complicated distribution penalized but not excluded.
+
+In log terms: $-\log_2 M(x) \leq -\log_2\mu(x)+\log_2\frac{1}{c_\mu} = -\log_2\mu(x)+K(\mu)+O(1)$. This has a very beautiful information theoretic interpretation - suppose someone knows the true prob distribution $\mu$, while you only know $M$. Your cumulative log prediction loss exceeds theirs by at most ~number of bits needed to describe true distribution (K complexity), no matter how long sequence becomes. Upper bound on excess loss is: $\frac{K(\mu) + O(1)}n$, which goes to zero as n goes to infinity. Under computability assumption, Solomonoff's next-bit predictions converge to true conditional probabilities with probability 1.
 
 Levin complexity represents the lowest cost of any program $p$ that has minimized over both length and the log of runtime. If you turn that cost into a weight, you recover Schmidhuber's speed prior, wherein each doubling of runtime also halves the probability. A program that has run for a very long time contributes very tiny probability, so you can forfeit the small error and stop waiting for it -> this makes the problem computable! Gets you a "near-optimal" guarantee, but not exactly optimal. Based on the assumption that explanations cheaper to compute - physics seems to occupy this middle ground where the laws are very concise but extremely expensive to simulate. Schmidhuber argues if our universe is simulated, then quickly computed universes would be more likely (interesting.. or the other hypothesis is just that the other universe has vastly more computable resources than us, so it is trivial for them to simulate.)
 
