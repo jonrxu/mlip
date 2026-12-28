@@ -421,6 +421,85 @@ $$
 
 Cumulative error bound grows linearly with description length of true environment, since $\frac{\ln 2}2 \approx 0.3466$, bound becomes approximately less than or equal to 0.3466$K(\mu)$.
 
+#### AIXI
+
+- Solomonoff induction - given observation, what likely to occur next
+- AIXI (sequential decision theory) - given everything observed, what action should be taken next to maximize expected future reward
+
+Given sequence of observations $x_1, x_2, ..., x_t, ...$ next observation predicted with $M(x_t | x_{<t})$. In the limit, it approaches the true distribution. But consider an intelligent agent interacting with environment (e.g. chess), what opponent does next depends on your move, cannot predict future without considering one's own actions, which influence future.
+
+Hutter introduces interactive environment, which reacts to action and returns observation $o_t$ and reward $r_t$ - collectively the percept $e_t = (o_t, r_t)$. Agent incorporates this into history and selects next action - goal is to maximize rewards it receives overtime.
+
+Previously, in Solomonoff induction, true distribution was $\mu(x_t | x_{<t})$, in Hutter's interactive setting becomes $\mu(e_t | h_{<t}, a_t)$ (probability of receiving an observation/reward given the previous interaction history and the agent's current action). Environment now becomes probability distribution over responses to actions, as well as the entire history!
+
+For example, consider a theoretical agent called AI$\mu$ that knows the true probability distribution of its environment - for example knows exactly how likely every possible consequence of every possible action is.
+
+Mathematically, AI$\mu$ would choose:
+
+$$
+a_t^\ast= \arg\max_{a_t} \mathbb E_\mu[r_t\mid h_{<t},a_t]  = \arg\max_{a_t} \sum_{e_t} \mu(e_t\mid h_{<t},a_t)r_t
+$$
+
+where $\Sigma$ averages over all possible environmental outcomes, weighted by probability.
+
+But the ultimate objective is not just immediate reward, but long-term cumulative reward:
+
+$$
+R_t=r_t+r_{t+1}+\cdots+r_m
+$$
+
+or **planning horizon**. Agent wants to maximize $\mathbb E_\mu\left[ \sum_{k=t}^{m}r_k \right]$, but has not seen all of the future observations yet.
+
+Agent needs to recursively choose current action, consider possible response, choose best subsequent action, etc. This is called expectimax. Standard RL formulation. Extending to an arbitrary finite horizon $m$, we get, for AI$\mu$:
+
+$$
+\begin{aligned} a_t^{\mathrm{AI}\mu} =\arg\max_{a_t} &\sum_{e_t} \max_{a_{t+1}} \sum_{e_{t+1}} \cdots \max_{a_m} \sum_{e_m} \cr &\left(\sum_{k=t}^{m}r_k\right) \prod_{k=t}^{m} \mu(e_k\mid h_{<k},a_k) \end{aligned}
+$$
+
+Here this is saying we choose the best current* action that maximizes our reward, assuming optimal future decisions from event $t+1$ to $m$. The $\sum_{e_k}$ means to consider  all possible environmental responses, and $\sum r_k$ means calculating total reward, and $\prod\mu(\cdot)$ is calculating the probability of total trajectory.
+
+The main question, then, is how the agent is able to know $\mu$ in advance, in order to be able to make that chain reaction of decisions.
+
+With Solomonoff induction, we construct universal distribution $M$ that incorporates every computable explanation; now here, we consider programs that receive actions as inputs and generate percepts (observation, reward) as outputs. (Basically a world model lol.) Hutter calls this universal environment distribution $\xi$, where
+
+$$
+\xi(e_{1:n}\Vert a_{1:n}) = \sum_{q:\thinspace U(q,a_{1:n})=e_{1:n}*} 2^{-|q|}
+$$
+
+In layman's terms, you are summing over all minimum program prefixes $q$ consistent with the interaction, where the programs must respect chronological order, and $q$ is similarly  weighted by its length in terms of bits. Double bar $||$ indicates actions are supplied to environment as inputs.
+
+Equivalent Bayesian formulation is:
+
+$$
+\xi(e_{1:n}\Vert a_{1:n}) = \sum_{\nu\in\mathcal M} w_\nu \nu(e_{1:n}\Vert a_{1:n})
+$$
+
+$\nu$ is candidate environment (just think program), $\mathcal M$ is class including all computable environments, $w_\nu$ is prior weight assigned to environment $\nu$ (ex. $w_\nu=2^{-K(\nu)}$).
+
+Simplified example of Bayesian learning: agent considers 3 possible environments (always give reward with prior 0.25, 50% gives reward with prior 0.50, and never gives award with prior 0.25). Say agent presses button 3 times and gets '111', from Bayes theorem:
+
+| Hypothesis | Prior | Likelihood | Prior × likelihood | Posterior |
+| ---------- | ----: | ---------: | -----------------: | --------: |
+| $\nu_1$    |  0.25 |          1 |               0.25 |      0.80 |
+| $\nu_2$    |  0.50 |      0.125 |             0.0625 |      0.20 |
+| $\nu_3$    |  0.25 |          0 |                  0 |         0 |
+
+Note that posterior is just (prior x likelihood) / sum of all prior x likelihoods. Posterior predictive probability of receiving another reward is then: 0.8(1) + 0.2 (0.5) + 0(0) = 0.9. Agent now believes 90% probability of getting another reward.
+
+For AI$\mu$ we assume the agent knows the true distribution. But in AIXI, this is unknown. So we replace $\mu$ with universal Bayesian mixture $\xi$: $AI\xi$. "AI XI"
+
+Almost identical formulation except that we use $\xi$ now:
+
+$$
+\begin{aligned} a_t^{\mathrm{AIXI}} =\arg\max_{a_t} &\sum_{e_t} \max_{a_{t+1}} \sum_{e_{t+1}} \cdots \max_{a_m} \sum_{e_m} \cr &\left(\sum_{k=t}^{m}r_k\right) \prod_{k=t}^{m} \xi(e_k\mid h_{<k},a_k) \end{aligned}
+$$
+
+The key is that we estimate how probable each future is using the same principles of universal induction - based on this, choose current action that maximizes expected cumulative reward. Part of induction is that you never fully rule out any hypothesis, you always are able to adapt decisions based on new information. In particular, agent is not programmed to be curious, or do experiments, etc., the behaviors just emerge naturally when expected benefits justify costs.
+
+Unlike Solomonoff's convergence theorem, AIXI does not converge to AI$\mu$. If agent always presses red for a given reward (0.5), after millions of observations, it can become extremely confident that pressing red is desirable - prediction error can converge to zero. But cannot distinguish whether pressing blue (reward 0 or reward 1) is good. There is then a difference between passive induction (prediction), where the environment supplies observations and predictor learns from data, and interactive intelligence, where the agent influences what observations it gets and must decide what data to get. Predictive accuracy is not sufficient in this case.
+
+Also, AIXI is computationally intractable, not just because of universal induction being incomputable, but also because planning is exponentially expensive (if agent has 3 possible actions and 10 possible percepts, and a planning horizon of 10 steps, then number of possible complete action-percept trajectories is $30^{10}$).
+
 ## Speed Prior
 
 From [The Speed Prior: A New Simplicity Measure Yielding Near-Optimal Computable Predictions](https://people.idsia.ch/~juergen/coltspeed/coltspeed.html)
