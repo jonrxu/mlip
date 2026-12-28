@@ -99,3 +99,100 @@ This algebraic formulation is also relevant to the paper's argument about why it
 
 Another connection to compression - if you have a more natural model where almost any parameter configuration works, then the parameters do not need to be specified clearly - but if only a select few work, you need far more information - if the successful region takes fraction $f$ of prior probability mass, identifying region has information cost of $I = -\log_2 f$.
 
+Now, if you repeatedly collect datasets from underlying true distribution $t$, how well would you expect model family to perform.
+
+$$
+\Pr(E\mid\Theta) = \prod_{i=1}^{N}\Pr(e_i\mid\Theta) = \exp\left[ \sum_{i=1}^{N}\ln\Pr(e_i\mid\Theta) \right]
+$$
+
+So decomposing the entire dataset $E$ into separate observations $e_1, e_2, ..., e_N$. Remember that the observations are drawn independently from same distribution. Under this assumption, we can decompose the total probability of observations given model into the product of likelihoods $\prod_{i=1}^N P(e_i | \Theta)$. We can equivalently write it in terms of exponents, so that the exponent becomes a sum over the natural log of the probabilities.
+
+This allows us to use the Central Limit Theorem, which can be applied when you add together large numbers of independent RVs. Define the inner natural log term as $G_i(\Theta)=\ln\Pr(e_i\mid\Theta)$ (log-likelihood if 1 observation) and the outer summed term as $F(\Theta)=\sum_{i=1}^{N}G_i(\Theta)$ (log-likelihood of the whole dataset). such that $F(\Theta) = \ln P(E|\Theta)$ or alternatively $P(E| \Theta) = e^{F\Theta}$. $F(\Theta)$ is then a sum of $N$ i.i.d. RV's.
+
+In information theory, the information content/entropy or "surprisal" of an observation is $I(x) = -\log_2 P(x)$. Here, $-G_i(\Theta)$ represents exactly the entropy for individual observations (literally the negative natural log of a probability) and $-F(\Theta)$ is the total (idealized) information cost of encoding dataset using model. So maximizing likelihood is directly equivalent to minimizing the data description length (of the model for the observed data).
+
+Applying CLT:
+
+$$
+\Pr(F(\Theta)=f) \rightarrow \frac{1}{\sqrt{2\pi N\sigma^2}} \exp\left[ -\frac{(f-N\mu)^2}{2N\sigma^2} \right]
+$$
+
+CLT refresher: Given i.i.d. RV's $G_1, G_2, ..., G_N$, where each RV has $E[G_i] = \mu$ and $\text{Var}(G_i) = \sigma^2$, CLT says total sum approaches Gaussian $\mathcal{N}(N\mu, N\sigma^2)$. The standard deviation of this summed distribution grows proportionally to $\sqrt{N}$ not $N$.
+
+Notably, there is no assumption that the underlying distribution is Gaussian itself! RV can follow almost any distribution - yet the sum approaches Gaussian nonetheless as number of observations grows!
+
+Therefore, the average log-likelihood becomes more and more predictable: $\frac FN \approx \mathcal{N}(\mu, \frac{\sigma^2}N)$. As more observations collected, we get average log-likelihood around $\mu$.
+
+Paper defines $\mu= \langle G_i(\Theta)\rangle_t = \int dx\thinspace t(x)\ln\Pr(x\mid\Theta)$ (angle brackets just denote expectation). This is saying draw observation from true distribution and evaluate how well candidate model predicts it. Here, $t(x)$ is the true underlying probability distribution that generates observations, evaluated at particular $x$ outcome (think probability density), and $P(x|\Theta)$ is the model's proposed probability density for that point.
+- For example, for a series of coin flips, if we had a true distribution $t(H) = 0.6$ and $t(T) = 0.4$, and candidate model predict $q(H) = 0.7$ and $q(T) = 0.3$, then we can calculate log-likelihood per observation: $\mu = 0.6 \ln(0.7) + 0.4\ln(0.3) \approx -0.6956$. If you collect 1,000 observations, expected total log likelihood is 695.6.
+
+Call $q(x) = P(x|\Theta)$, so $\mu = \int dx \, t(x) \ln q(x)$.
+Given $\ln t(x) - \ln q(x) = \ln \frac{t(x)}{q(x)} \quad \Longrightarrow \quad \ln q(x) = \ln t(x) - \ln \frac{t(x)}{q(x)}$
+
+We substitute in:
+
+$$
+\mu= \int t(x) \left[ \ln t(x)-\ln\frac{t(x)}{q(x)} \right]dx = \int t(x)\ln t(x)\thinspace dx - \int t(x)\ln\frac{t(x)}{q(x)}\thinspace dx
+$$
+
+The first term is just entropy $h(t)$ and the second term is KL divergence $D(t||q)$!! This gives us $\mu = -h(t) - D(t||q)$, or in paper's notation $\mu = -D(t||\Theta) - h(t)$
+- Entropy represents the inherent uncertainty in a probability distribution. $H(t) = -\Sigma_x t(x) \log_2 t(x)$ - represents the minimum achievable average lossless encoding cost per observation (in asymptotic limit), assuming we know true distribution.
+	- For example, a fair coin has entropy per flip of 1 bit, but an unfair coin of 99% has entropy per flip of 0.081 bits. Balasubramanian uses differential entropy $h(t)$ as it is using continuous probability density. Note $h(t)$ is *independent* of model.
+- Kullback-Leibler divergence is:
+
+$$
+D_{\mathrm{KL}}(t\Vert q) = \int t(x)\ln\frac{t(x)}{q(x)}\thinspace dx
+$$
+
+This measures the difference between true distribution and candidate model - or more concretely the additional average information cost from encoding data using alternate probability distribution. KL divergence is lower-bounded by zero, and equals 0 exactly when $t=q$ (your probability distributions are equal).
+
+For example, if actual coin has probability of heads of 0.6, and the model predicts probability of heads being 0.65, the KL divergence (in bits) is 0.0078 (meaning it costs around 0.0078 more bits for each flip), but if your model predicts probability of heads being 0.99, then the KL divergence goes up to 1.6953. In other words, the worse the candidate distribution is, the more information we are wasting when encoding observations using it.
+
+Note that cross-entropy represents these two terms added together:
+
+$$
+\underbrace{H(p,q)}_{\text{Cross-entropy}} = \underbrace{H(p)}_{\text{Intrinsic entropy}} + \underbrace{D_{\mathrm{KL}}(p\Vert q)}_{\text{Model mismatch}}
+$$
+
+So $\mu$ is the negative of cross-entropy. While cross-entropy would measure the average cost of prediction, $\mu$ would measure the average *log likelihood* of prediction. So one way of viewing statistical modeling is trying to reduce the unnecessary information that is required to describe reality.
+
+Taking a step back to our original formulation, since $F(\Theta)\approx N\mu$ and $\mu=-D(t\Vert\Theta)-h(t)$, then:
+
+$$
+P(E\mid\Theta) \sim e^{-N[D(t\Vert\Theta)+h(t)]}
+$$
+
+So combining this into the original $P(E|A)$ formula, we have:
+
+$$
+R_N^C(A)\propto \int d\mu(\Theta)\thinspace w(\Theta)\thinspace e^{-N[D(t\Vert\Theta)+h(t)]}
+$$
+
+Intuitively this is saying your probability of the data given the model is found by integrating over all parameters in the model family, weighing each configuration by its prior probability density, times how likely that configuration is to produce data representative of true underlying distribution (remember e^-bits approximately recovers probability).
+
+We can separate exponential: $e^{-N[D(t\Vert\Theta)+h(t)]} = e^{-ND(t\Vert\Theta)}e^{-Nh(t)}$
+
+Since $h(t)$ does not depend on $\Theta$, we can move outside integral:
+
+$$
+R_N^C(A)\propto e^{-Nh(t)} \int d\mu(\Theta)\thinspace w(\Theta)e^{-ND(t\Vert\Theta)}
+$$
+
+Remember that we are focused on doing comparisons between model families, so when comparing between $A$ and $B$, that constant factor doesn't change. So we get:
+
+$$
+R_N^C(A)= \int d\mu(\Theta)\thinspace w(\Theta)\thinspace e^{-ND(t\Vert\Theta)}
+$$
+
+So here we are only focused on the KL divergence term, i.e. total expected extra number of bits across all $N$ observations. As $N$ goes up, the penalty becomes harsher (as it should!) Every additional bit of encoding inefficiency *halves* the parameter setting's contribution.
+
+Lastly, suppose you have no prior information about which parameter values are more plausible - suppose for example you use a uniform prior: $w(\Theta)=\frac{1}{\int d\mu(\Theta)}$, where denominator is the total volume of parameter space (this is a correct assumption given the fact that we are talking about naively evaluating just the model family without any parameter optimization)
+
+Substituting this into the formula gives the candidate razor:
+
+$$
+\boxed{ R_N^C(A)= \frac{ \displaystyle\int d\mu(\Theta) \thinspace e^{-ND(t\Vert\Theta)} }{ \displaystyle\int d\mu(\Theta) } }
+$$
+
+If model perfectly matches reality, then the exponential term is exactly 1 (resultant probability is very high, just think of the original formula $P(E|A)$, probability of the data given the model being high means the model is very likely). If model does not match reality well, then divergence expands and exponential approaches 0. Razor averages these scores across the entire parameter space.. to prevent overfitting where only one ideal parameter is good enough to fit to the data. The razor is basically saying, how much of the model family's parameter space provides sufficiently accurate description of that "reality", given $N$ observations available. If family has very broad coverage across parameter space, it will receive a good score.
+

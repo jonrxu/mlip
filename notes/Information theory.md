@@ -304,6 +304,32 @@ $$
 
 where $K_U$ is the optimal universal prefix-free machine, and $D$ is the fixed prefix-free decoder.
 
+#### Solomonoff convergence
+
+Later Solomonoff established fundamental convergence result for universal prediction. If true distribution $\mu$ is computable, then predictions of $M$ will converge almost surely to predictions of $\mu$. Formally:
+
+$$
+M(a|x_{<t}) \rightarrow \mu(a|x_{<t})
+$$
+
+as $t \rightarrow \infty$. More formally, we have convergence bound as follows:
+
+$$
+\sum_{t=1}^{\infty} \mathbb E_\mu \left[ \left( M(1\mid x_{<t}) -\mu(1\mid x_{<t}) \right)^2 \right] \leq \frac{\ln 2}{2}K(\mu)
+$$
+
+This gives some nice properties about the predictor:
+1. Universality - predictor does not need to know true generating distribution in advance. Environment can be deterministic/stochastic, stationary/non-stationary, etc. 
+2. Finite cumulative prediction error - this result is stronger than ordinary asymptotic convergence - even over infinite prediction horizon, the total expected squared discrepancy between universal predictor and true predictor is finite.
+3. Complexity dependent learning - cumulative error bound grows linearly with description length of true environment, since $\frac{\ln 2}2 \approx 0.3466$, bound becomes approximately less than or equal to 0.3466$K(\mu)$
+
+The proof is based on a fundamental mathematical property called **universal dominance**. Solomonoff's universal prior assigns weight to every computable probability measure, with shorter descriptions getting exponentially greater weight. For every computable $\mu$, $M(x) \geq 2^{-K(\mu)} \mu(x)$ up to multiplicative constant. Taking log, we get:
+
+$$
+K(\mu) \ln 2 + O(1)
+$$
+
+
 ## Speed Prior
 
 From [The Speed Prior: A New Simplicity Measure Yielding Near-Optimal Computable Predictions](https://people.idsia.ch/~juergen/coltspeed/coltspeed.html)
