@@ -250,7 +250,9 @@ In *Universal Artificial Intelligence*, Marcus Hutter provides full formal appro
 
 Kolmogorov's original formulation defined complexity with a program that was not prefix-free, machine was told "for free" where each ended. But this inherently blocks probabilities because it won't sum to 1 - in other words, if you generate sequences A and B where one is the prefix for another, you cannot tell which it is. The fix is to require that programs are prefix-free - such that the budget is exactly 1, weights are now valid probabilities.
 
-Levin - **coding theorem**: $K(x) = -\log_2 m(x) + C$, where $m(x)$ is the Solomonoff sum over all programs that output $x$ and halt
+#### Levin's coding theorem
+
+$K(x) = -\log_2 m(x) + C$, where $m(x)$ is the Solomonoff sum over all programs that output $x$ and halt
 - Why sum? Because given multiple programs that can output the data, you don't know which program is actually behind the data, so you count each one in proportion to its probability - and you can add probabilities for mutually exclusive events
 - Kind of unintuitive because $m(x)$ adds up infinitely many different programs that solve for $x$, while $K(x)$ should only give you the shortest program - but actually the summation over all programs change the answer by at most constant # of bits. This is very powerful: it says that there is a **constant factor separating the shortest program from the weighted sum of all possible programs that give $x$**.
 
@@ -304,7 +306,23 @@ $$
 
 where $K_U$ is the optimal universal prefix-free machine, and $D$ is the fixed prefix-free decoder.
 
-#### Solomonoff convergence
+#### Universality
+
+Formally:
+
+$$
+M(x) = \Sigma_{\text{program prefix p computes output starting with x}} 2^{-l(p)}
+$$
+
+$M$ here is universal, meaning it incorporates every computable probability distribution as possible explanation of data (all bit sequences!). For all $x \in B^\ast$: $M(x) \geq c_\mu \mu(x)$, meaning for every probability distribution $\mu$, there exists constant such that universal prior assigns every bit string at least $c_\mu$ times probability assigned by $\mu$. This property is called **multiplicative dominance**.
+
+Universality is lower-bound guarantee - can never underestimate probability of observed sequence by a factor greater than $c$ - but can assign way more probability than $\mu$
+
+Constant $c_\mu$ is derived from Kolmogorov complexity of true distribution. In fact, we can get dominance guarantee of $M(x) \geq 2^{-K(\mu) - O(1)} \mu(x)$, where $O(1)$ accounts for fixed overhead. Intuitively, this means that even with universality (Epicurus's principle), Occam's razor still applies - for a true distribution with low complexity, corresponding guaranteed factor is higher. Complicated distribution penalized but not excluded.
+
+In log terms: $-\log_2 M(x) \leq -\log_2\mu(x)+\log_2\frac{1}{c_\mu} = -\log_2\mu(x)+K(\mu)+O(1)$. This has a very beautiful information theoretic interpretation - suppose someone knows the true prob distribution $\mu$, while you only know $M$. Your cumulative log prediction loss exceeds theirs by at most ~number of bits needed to describe true distribution (K complexity), no matter how long sequence becomes. Upper bound on excess loss is: $\frac{K(\mu) + O(1)}n$, which goes to zero as n goes to infinity. Under computability assumption, Solomonoff's next-bit predictions converge to true conditional probabilities with probability 1.
+
+#### Solomonoff convergence theorem
 
 Later Solomonoff established fundamental convergence result for universal prediction. If true distribution $\mu$ is computable, then predictions of $M$ will converge almost surely to predictions of $\mu$. Formally:
 
@@ -312,41 +330,101 @@ $$
 M(a|x_{<t}) \rightarrow \mu(a|x_{<t})
 $$
 
-as $t \rightarrow \infty$. More formally, we have convergence bound as follows:
+as $t \rightarrow \infty$. To keep things simple, consider a simplified example, where suppose you have observed a sequence like "010101010" and you want to predict the next bit, or equivalently the probability it is 1 (vs. 0). True probability is $\mu(1|010101010)$ and Solomonoff's estimate is $M(1|010101010)$. The theorem argues that *as you accumulate observations*, differences approach zero.
+
+Let's say for example, you have a coin that produces heads 70% of the time and tails 30% of the time, independently on each toss. True distribution is $\mu(1\mid x_{<t})=0.7$. Initially, the Solomonoff induction predictor will have many different explanations, including fair coin, etc. As observations scale to infinity, prediction $M(1|x_{<t}) \rightarrow 0.7$. Importantly, even if you know true distribution perfectly, you can still have uncertainty about next outcome - if you predict heads 100%, you'll still err 30% of the time. What the theorem guarantees is consistency (almost-sure consistency).
+
+Another way of saying is that Solomonoff induction eliminates epistemic uncertainty (from lack of knowledge), vs. aleatoric uncertainty (from randomness in process itself). e.g. entropy vs KL divergence.
+
+Additionally, given a true probability distribution that is deterministic (i.e. generated by fixed program, alternating 0/1s), it follows that the universal predictor is:
+
+$$
+M(x_t | x_{<t}) \longrightarrow 1
+$$
+
+**Almost-sure convergence** - a fair coin could theoretically generate 1's forever with increasingly lower likelihood, such that $\mu(1^n) = 2^{-n}$, and the limit of that obviously goes to zero. Solomonoff induction observing this sequence would favor all 1's sequence, such that $M(1 | 1^n) \longrightarrow 1$. Therefore convergence fails under this particular sequence. But in the limit the fair coin assigns zero probability to this infinite sequence, that's why the theorem says "almost surely".
+
+$$
+\Pr_\mu\left( \lim_{t\to\infty} |M(a\mid x_{<t})-\mu(a\mid x_{<t})| =0 \right)=1
+$$
+
+The universality property is what underpins the convergence theorem - consider how probabilities of entire sequences are constructed from conditional probabilities:
+
+$$
+\mu(x_{1:n}) = \prod_{t=1}^{n}\mu(x_t\mid x_{<t})
+$$
+
+For example: $\mu(1011)= \mu(1) \mu(0\mid1) \mu(1\mid10) \mu(1\mid101)$
+
+For $M$ it is the same:
+
+$$
+M(x_{1:n}) = \prod_{t=1}^{n}M(x_t\mid x_{<t})
+$$
+
+Therefore, dividing these expressions is:
+
+$$
+\frac{M(x_{1:n})}{\mu(x_{1:n})} = \prod_{t=1}^{n} \frac{M(x_t\mid x_{<t})} {\mu(x_t\mid x_{<t})}
+$$
+
+But universality guarantees $\prod_{t=1}^{n} \frac{M(x_t\mid x_{<t})} {\mu(x_t\mid x_{<t})} \geq c_\mu$ for every $n$ along sequences with positive prefix probability. If universality is violated, for example Solomonoff's predictor gives lower probabilities to observations, like $M(x_t\mid x_{<t}) = 0.9\mu(x_t\mid x_{<t})$, then:  $\frac{M(x_{1:n})}{\mu(x_{1:n})} =0.9^n$, which would quickly shrink to zero.
+
+Concretely, given universality inequality: $M(x_{1:n})\geq c_\mu\mu(x_{1:n})$ 
+
+$$
+\frac{\mu(x_{1:n})}{M(x_{1:n})} \leq\frac{1}{c_\mu} \quad \Longrightarrow \quad
+\ln\frac{\mu(x_{1:n})}{M(x_{1:n})} \leq\ln\frac{1}{c_\mu}
+$$
+
+Can expand out with the chain rule (and logs turn products into sum):
+
+$$
+\Sigma_{t=1}^n \ln \frac{\mu(x_t|x_{<t})}{M(x_t|x_{<t})} \leq \ln \frac1{c_\mu}
+$$
+
+For a single observation (random variable), we can take the expectation as:
+
+$$
+\mathbb E_\mu\left[ \ln\frac{\mu(x_t)}{M(x_t)} \right] = \sum_a\mu(a)\ln\frac{\mu(a)}{M(a)}
+$$
+
+For normalized probability distributions, expected log difference at each step is KL divergence (right side of equation), which measures how much predictive information is lost by 1 distribution over another:
+
+$$
+D_{\mathrm{KL}}(\mu_t\Vert M_t) = \sum_a \mu(a\mid x_{<t}) \ln \frac{\mu(a\mid x_{<t})} {M(a\mid x_{<t})}
+$$
+
+We can obtain the bound:
+
+$$
+\sum_{t=1}^{\infty} \mathbb E_\mu \left[ D_{\mathrm{KL}}(\mu_t\Vert M_t) \right] \leq \ln\frac{1}{c_\mu} <\infty
+$$
+
+We have infinite sum of non-negative quantities (the KL divergences), yet their sum is finite (bounded by the universality constant). If expected total is finite, then actual total must be finite almost surely. Therefore the KL divergence much approach zero. This implies that the difference between the Solomonoff and true distributions must go to zero.
+
+Solomonoff's theorem offers an even stronger assertion, which is that the expected cumulative squared prediction error is bounded! In other words, if we are predicting the probability of observing 1:
+
+$$
+\mathbb E_\mu \left[ \sum_{t=1}^{\infty} \left( M(1\mid x_{<t}) - \mu(1\mid x_{<t}) \right)^2 \right] \leq C_\mu
+$$
+
+For example, if absolute prediction error decreases according to $\frac 1 {\sqrt(t)}$, then it clearly converges to 0. But its cumulative squared error is actually infinity! Whereas if it decreased by $\frac 1t$, then the cumulative squared error is bounded.
+
+Universality constant can be chosen to satisfy, up to a constant, $c_\mu \approx 2^{-K(\mu)}$, equivalently  $\ln \frac 1 {c_\mu} \approx K(\mu) \ln 2$. So therefore, the expected cumulative squared prediction error is $O(K(\mu))$. In other words, amount of predictive error Solomonoff induction accumulates is bounded in terms of underlying environment (makes sense, a very simple program for predicting alternating 0/1s has very low Kolmogorov complexity and therefore proportionally low prediction error bound, but a very complicated physical system has high description complexity and therefore prediction error will be much higher.)
+
+More formally, we have convergence bound as follows:
 
 $$
 \sum_{t=1}^{\infty} \mathbb E_\mu \left[ \left( M(1\mid x_{<t}) -\mu(1\mid x_{<t}) \right)^2 \right] \leq \frac{\ln 2}{2}K(\mu)
 $$
 
-This gives some nice properties about the predictor:
-1. Universality - predictor does not need to know true generating distribution in advance. Environment can be deterministic/stochastic, stationary/non-stationary, etc. 
-2. Finite cumulative prediction error - this result is stronger than ordinary asymptotic convergence - even over infinite prediction horizon, the total expected squared discrepancy between universal predictor and true predictor is finite.
-3. Complexity dependent learning - cumulative error bound grows linearly with description length of true environment, since $\frac{\ln 2}2 \approx 0.3466$, bound becomes approximately less than or equal to 0.3466$K(\mu)$
-
-The proof is based on a fundamental mathematical property called **universal dominance**. Solomonoff's universal prior assigns weight to every computable probability measure, with shorter descriptions getting exponentially greater weight. For every computable $\mu$, $M(x) \geq 2^{-K(\mu)} \mu(x)$ up to multiplicative constant. Taking log, we get:
-
-$$
-K(\mu) \ln 2 + O(1)
-$$
-
+Cumulative error bound grows linearly with description length of true environment, since $\frac{\ln 2}2 \approx 0.3466$, bound becomes approximately less than or equal to 0.3466$K(\mu)$.
 
 ## Speed Prior
 
 From [The Speed Prior: A New Simplicity Measure Yielding Near-Optimal Computable Predictions](https://people.idsia.ch/~juergen/coltspeed/coltspeed.html)
 Solomonoff's prior only looks at hypothesis length, where each bit will halve the probability, and pays no attention to runtime -> uncomputability!
-
-Formally:
-
-$$
-M(x) = \Sigma_{\text{program prefix p computes output starting with x}} 2^{-l(p)}
-$$
-$M$ here is universal, meaning it incorporates every computable probability distribution as possible explanation of data (all bit sequences!). For all $x \in B^*$: $M(x) \geq c_\mu \mu(x)$, meaning for every probability distribution $\mu$, there exists constant such that universal prior assigns every bit string at least $c_\mu$ times probability assigned by $\mu$. This property is called **multiplicative dominance**.
-
-Universality is lower-bound guarantee - can never underestimate probability of observed sequence by a factor greater than $c$ - but can assign way more probability than $\mu$
-
-Constant $c_\mu$ is derived from Kolmogorov complexity of true distribution. In fact, we can get dominance guarantee of $M(x) \geq 2^{-K(\mu) - O(1)} \mu(x)$, where $O(1)$ accounts for fixed overhead. Intuitively, this means that even with universality (Epicurus's principle), Occam's razor still applies - for a true distribution with low complexity, corresponding guaranteed factor is higher. Complicated distribution penalized but not excluded.
-
-In log terms: $-\log_2 M(x) \leq -\log_2\mu(x)+\log_2\frac{1}{c_\mu} = -\log_2\mu(x)+K(\mu)+O(1)$. This has a very beautiful information theoretic interpretation - suppose someone knows the true prob distribution $\mu$, while you only know $M$. Your cumulative log prediction loss exceeds theirs by at most ~number of bits needed to describe true distribution (K complexity), no matter how long sequence becomes. Upper bound on excess loss is: $\frac{K(\mu) + O(1)}n$, which goes to zero as n goes to infinity. Under computability assumption, Solomonoff's next-bit predictions converge to true conditional probabilities with probability 1.
 
 Levin complexity represents the lowest cost of any program $p$ that has minimized over both length and the log of runtime. If you turn that cost into a weight, you recover Schmidhuber's speed prior, wherein each doubling of runtime also halves the probability. A program that has run for a very long time contributes very tiny probability, so you can forfeit the small error and stop waiting for it -> this makes the problem computable! Gets you a "near-optimal" guarantee, but not exactly optimal. Based on the assumption that explanations cheaper to compute - physics seems to occupy this middle ground where the laws are very concise but extremely expensive to simulate. Schmidhuber argues if our universe is simulated, then quickly computed universes would be more likely (interesting.. or the other hypothesis is just that the other universe has vastly more computable resources than us, so it is trivial for them to simulate.)
 
