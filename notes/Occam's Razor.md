@@ -223,7 +223,6 @@ Take a more concrete example, consider family of Bernoulli distributions describ
 **Manifold** - a space that when examined closely enough resembles ordinary Euclidean space (flat 2D surface) - statistical manifold is a space where every point represents a probability distribution
 - ex. Gaussian distribution $p(x|\mu, \sigma)$ represents 2D statistical manifold because every distribution in family is specified by 2 independent parameters - when you move around this manifold, it changes the probability distribution.
 
-
 ![](assets/Occam's%20Razor/gaussian-manifold.png)
 
 **Metric** - rule that determines the lengths of infinitesimal movements through a space. For example, in 2D Euclidean space, Pythagorean theorem gives us $ds^2 = dx^2 + dy^2$. In polar coordinates, the same physical distance is $ds^2 = dr^2 + r^2 d\phi^2$ (the angular change means something different depending on distance from center $r$).
@@ -353,7 +352,151 @@ So just like lowering temperature of physical system increasingly favors lower-e
 Suppose you have parametric model with one continuous parameter. How many bits required to specify that parameter? Answer seems to be infinite because real number can infinite many decimal places. But suppose that, given observations, two nearby values can produce statistically indistinguishable predictions. Specifying which two values is then redundant - just need to encode parameter precisely enough to identify statistically distinct distribution.
 - ex. if model family contains $M$ distinguishable distributions at given resolution, identify one using fixed-length code requires $L \approx \log_2 M$. (ex. a million distinguishable distributions, you only need 20-bit fixed length cost)
 
+## Geometry of parameter manifolds
 
+KL divergence definition: $D_{KL}(p||q) = \int p(x) \ln \frac{p(x)}{q(x)}dx$ where $p$ is "true" distribution, and $q$ is our estimation - how much additional information needed to describe true
+- Has several properties: non-negativity, if $p=q$ then the KL is zero, not symmetric! KL divergence in one direction is not the same if $p$ and $q$ are swapped
+
+**Local geometry** - instead of comparing two whole distinct distributions, what happens to KL divergence if you just move a small distance from a particular distribution
+
+Given model with params: $\Theta = (\theta_1, ..., \theta_d)$
+Select two nearby distributions on this model manifold: $p(x)=P(x\mid\Theta_p)$, $q(x)=P(x\mid\Theta_q)$. Parameter difference becomes $\Delta\Theta=\Theta_q-\Theta_p$. Equivalently, $\Theta_q = \Theta_p + \Delta\Theta$. What happens to the KL divergence $D(\Theta_p\Vert\Theta_p+\Delta\Theta)$ when the delta value is very small? Use Taylor expansion!
+
+**Taylor expansion review**
+
+$$
+f(x + \Delta x) \approx f(x) + f'(x)\Delta x + \frac 12 f''(x)(\Delta x)^2
+$$
+
+Zeroth order (current value) + first order (slope) + second order (curvature) + etc.
+
+The smaller $\Delta x$ becomes, the less significant the higher order terms become, assuming sufficient smoothness. At bottom of smooth function's minimum, first derivative vanishes fully - curvature becomes leading quantity that determines how rapidly the function increases as we move away from minimum.
+
+Consider $f(\delta) = D(p_\theta || p_{\theta+\delta})$, expand function around $\delta = 0$. Taylor expansion becomes: $f(\delta) \approx f(0) + f'(0)\delta + \frac 12 f''(0)\delta^2$. When we are at this point, both first and second terms are zero! (Zeroth order term is zero because the distributions are identical to each other, so KL divergence is just zero, and first order term is zero because of local minimum).
+
+$$
+D(p_\theta||p_{\theta+\delta}) \approx \frac 12 f''(0)\delta^2
+$$
+
+Now locally KL divergence becomes a squared distance! What is this curvature $f''(0)$?
+
+Let's say the following is true: $D(p_\theta\Vert p_{\theta+\delta}) = \int p(x\mid\theta) \ln\frac{p(x\mid\theta)}{p(x\mid\theta+\delta)} \thinspace dx$
+
+This is just the standard KL divergence expanded out, where our approximation $q$ is just $p_{\theta + \delta}$. Separating the logs: $D = \int p(x\mid\theta) \ln p(x\mid\theta)\,dx - \int p(x\mid\theta) \ln p(x\mid \theta + \delta)\,dx$ 
+
+Only second integral part changes when we move around parameter space (the $\delta$ part). For convenience, let's say $\ell (x,\theta) = \ln p(x\mid\theta)$ - log likelihood of  a single observation. Expanding with Taylor's theorem:
+
+$$
+\begin{aligned} \ell(x,\theta+\delta) \approx{}& \ell(x,\theta) \cr &+\frac{\partial\ell}{\partial\theta}\delta \cr &+\frac12\frac{\partial^2\ell}{\partial\theta^2}\delta^2 \end{aligned}
+$$
+
+Substituting this into KL divergence term:
+
+$$
+D \approx \mathbb{E}_\theta [\ell(x,\theta)] - \mathbb{E}_\theta [\ell(x,\theta)] - \mathbb{E}_\theta \left[ \frac{\partial \ell}{\partial \theta} \right] \delta - \mathbb{E}_\theta \left[ \frac{\partial^2 \ell}{\partial^2 \theta} \right] \delta^2
+$$
+
+the original log-likelihood terms cancel, this gives just:
+
+$$
+D \approx - \mathbb{E}_\theta \left[ \frac{\partial \ell}{\partial \theta} \right] \delta - \mathbb{E}_\theta \left[ \frac{\partial^2 \ell}{\partial^2 \theta} \right] \delta^2
+$$
+
+With first order term disappearing, this gives expectation of second derivative of the log likelihood:
+
+$$
+D\approx -\frac12 \mathbb E_\theta\left[ \frac{\partial^2}{\partial\theta^2} \ln p(x\mid\theta) \right]\delta^2
+$$
+
+First derivative is $\frac \partial {\partial\theta} \ln p = \frac{p'}{p}$. Second derivative, using quotient rule, is: $\frac {\partial^2}{\partial\theta^2} \ln p = \frac{p''}p - \frac{(p')^2}{p^2}$
+
+So this ultimately gives us:
+
+$$
+D\approx -\frac12\delta^2 \int p \left[ \frac{p''}{p} - \frac{(p')^2}{p^2} \right]dx
+$$
+
+Separating the terms into two integrals, we have: $D \approx -\frac 12 \delta^2 \int p'' dx + \frac 12 \delta^2 \int \frac{(p')^2}p dx$
+
+The first term here disappears! Result of the fact that every valid probability must integrate to  $\int p(x\mid \theta)dx = 1$. Differentiate twice and you get it equals to 0. If you interchange differentiation and integration, you recover:
+
+$$
+\int \frac{\partial^2p(x\mid\theta)}{\partial\theta^2} \thinspace dx=0
+$$
+
+so first term disappears away fully.
+
+The remaining integral can be rewritten as: $\int\frac{(p')^2}{p}\thinspace dx = \int p \left(\frac{p'}{p}\right)^2dx$, where $\frac{p'}{p} = \frac{\partial}{\partial\theta}\ln p$. Therefore, we can just insert that part into the equation, and we get:
+
+$$
+D\approx \frac12\delta^2 \int p(x\mid\theta) \left( \frac{\partial}{\partial\theta} \ln p(x\mid\theta) \right)^2dx
+$$
+
+This is exactly Fisher information!!
+
+$$
+J(\theta)= \mathbb E_\theta \left[ \left( \frac{\partial}{\partial\theta}\ln p(x\mid\theta) \right)^2 \right]
+$$
+
+Therefore, $D(p_\theta\Vert p_{\theta+\delta}) \approx \frac12J(\theta)\delta^2$. In plain English, the KL divergence for this microscopic difference is exactly a formulation of the Fisher information multiplied by the delta!
+
+Imagine if you slightly perturb one parameter of a perfect* model. How much worse does compression become? Depends on how much you changed the parameter, how sensitive the prob distribution is to that parameter. In terms of math:
+
+$$
+D(p_\theta || p_{\theta + \delta}) \approx \frac 12 J(\theta) \delta^2
+$$
+
+Equivalently, additional information cost = constant $\times$ statistical sensitivity $\times$ squared parameter change. Fisher information is local curvature of excess information cost. (Think walking 1 meter away from bottom of a shallow vs steep valley floor).
+
+Going back to the coin example, Fisher information of Bernoulli distribution is $J(\theta)=\frac1{\theta(1-\theta)}$. Substituting this into our derivation for $D$:
+
+$$
+D(\theta  || \theta + \delta) \approx \frac {\delta^2}{2\theta (1-\theta)}
+$$
+
+ex. fair coin where $\theta = 0.5$, $\delta = 0.01$, Fisher information is $J(0.5) = 4$. Therefore, the approximation $D(0.5||0.51)  \approx \frac 12 (4) (0.01)^2 = 0.0002$.
+
+Exact KL divergence is: $D(0.5||0.51) = 0.5 \ln \frac{0.5}{0.51} + 0.5 \ln \frac {0.5}{0.49} \approx 0.00020004$
+So just second order approximation can recover extremely accurate approximation.
+
+ex. very biased coin $\theta = 0.9, \delta=0.01$. Fisher information is $J(0.9) = 11.111$. Approximation is $D(0.9||0.91) \approx \frac 12 (11.111) (0.01)^2 \approx 0.000556$. Exact divergence is 0.000599 so still pretty close, from just curvature estimate. Generally approximation deviates near the boundary, this is why the results describe local geometry.
+
+Now we can generalize to many parameters, say instead of a single parameter nudge we have a vector:
+
+$$
+\Delta\Theta= \begin{pmatrix} \Delta\theta_1 \cr \Delta\theta_2 \cr \vdots \cr \Delta\theta_d \end{pmatrix}
+$$
+
+Instead of a single measure of curvature, we now have a matrix (Fisher information matrix) representing potentially different curvatures in different directions:
+
+$$
+J= \begin{pmatrix} J_{11}&J_{12}&\cdots&J_{1d} \cr J_{21}&J_{22}&\cdots&J_{2d} \cr \vdots&\vdots&\ddots&\vdots \cr J_{d1}&J_{d2}&\cdots&J_{dd} \end{pmatrix}
+$$
+
+Where each entry is represented by $J_{ij}= \mathbb E_\Theta\left[ \frac{\partial\ln p}{\partial\theta_i} \frac{\partial\ln p}{\partial\theta_j} \right]$. The multivariate result becomes, just rearranged so that it can support matrix multiplication:
+
+$$
+D(\Theta_p\Vert\Theta_q) \approx \frac12 \Delta\Theta^\top J\Delta\Theta
+$$
+
+where you still have the $\Delta\Theta$ vector being squared, but with the Fisher information matrix in the middle. In the paper, the notation is slightly different: $D(\Theta_p\Vert\Theta_q) \approx \frac12J_{ij}\Delta\theta_i\Delta\theta_j$ (a bit easier on the eyes perhaps)
+
+**Einstein summation convention**: $\frac12 \sum_{i=1}^{d} \sum_{j=1}^{d} J_{ij}\Delta\theta_i\Delta\theta_j$ = $\frac12J_{ij}\Delta\theta_i\Delta\theta_j$
+- when an index shows up twice, you just implicitly sum over its possible values
+
+For our distance formula, we now have: $ds^2=d\Theta^\top J(\Theta)d\Theta$, which is known as the **Fisher-Rao metric**. Substituting into the KL divergence term, we have: $D_{KL} \approx \frac 12 ds^2$. For nearby distributions, equivalently, $ds \approx \sqrt{2D_{KL}}$. KL divergence is asymmetric globally but its leading local quadratic behavior is symmetric and is valid under the assumptions of paper. TLDR: locally, information loss is like squared geometric distance.
+
+Only consider models that are $\det J \neq 0$. For example, take Gaussian whose mean is determined by $\mu = a + b$, and variance fixed. Multiple combinations of $(a,b)$ give $\mu=3$ - model effectively only has 1 degree of freedom. For unit variance, Fisher information matrix would be $J= \pmatrix{1&1 \cr 1&1}$. Determinant is therefore 0, degenerate geometry! I.e. there is a direction in parameter space along which we can move without traveling any statistical distance.
+
+Taking the Fisher information as local metric, now we have: given Riemannian metric $g$ natural volume element $dV = \sqrt{\det g}\,d\theta_1 \cdots d\theta_d$, where $g = J$. Therefore $dV = \sqrt{\det J} \,d\mu(\Theta)$.
+
+Substituting into the equation produces the following:
+
+$$
+\boxed{ R_N(A)= \frac{ \displaystyle\int d\mu(\Theta)\thinspace \sqrt{\det J}\thinspace e^{-ND(t\Vert\Theta)} }{ \displaystyle\int d\mu(\Theta)\thinspace \sqrt{\det J} } }
+$$
+
+where $D(t||\Theta)$ denotes how far each candidate distribution is from reality in information-theoretic terms, and $\sqrt{\det J}$ denotes how much local statistical volume each region of model occupies - both of these come from KL divergence.
 
 
 
