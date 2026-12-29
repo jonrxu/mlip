@@ -308,7 +308,9 @@ where $K_U$ is the optimal universal prefix-free machine, and $D$ is the fixed p
 
 #### Universality
 
-Formally:
+**Epicurus**: if more than one theory is consistent with all observations, keep all theories
+
+More formally:
 
 $$
 M(x) = \Sigma_{\text{program prefix p computes output starting with x}} 2^{-l(p)}
@@ -318,7 +320,7 @@ $M$ here is universal, meaning it incorporates every computable probability dist
 
 Universality is lower-bound guarantee - can never underestimate probability of observed sequence by a factor greater than $c$ - but can assign way more probability than $\mu$
 
-Constant $c_\mu$ is derived from Kolmogorov complexity of true distribution. In fact, we can get dominance guarantee of $M(x) \geq 2^{-K(\mu) - O(1)} \mu(x)$, where $O(1)$ accounts for fixed overhead. Intuitively, this means that even with universality (Epicurus's principle), Occam's razor still applies - for a true distribution with low complexity, corresponding guaranteed factor is higher. Complicated distribution penalized but not excluded.
+Constant $c_\mu$ is derived from Kolmogorov complexity of true distribution. In fact, we can get dominance guarantee of $M(x) \geq 2^{-K(\mu) - O(1)} \mu(x)$, where $O(1)$ accounts for fixed overhead. Intuitively, this means that even with universality, Occam's razor still applies - for a true distribution with low complexity, corresponding guaranteed factor is higher. Complicated distribution penalized but not excluded.
 
 In log terms: $-\log_2 M(x) \leq -\log_2\mu(x)+\log_2\frac{1}{c_\mu} = -\log_2\mu(x)+K(\mu)+O(1)$. This has a very beautiful information theoretic interpretation - suppose someone knows the true prob distribution $\mu$, while you only know $M$. Your cumulative log prediction loss exceeds theirs by at most ~number of bits needed to describe true distribution (K complexity), no matter how long sequence becomes. Upper bound on excess loss is: $\frac{K(\mu) + O(1)}n$, which goes to zero as n goes to infinity. Under computability assumption, Solomonoff's next-bit predictions converge to true conditional probabilities with probability 1.
 
