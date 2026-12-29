@@ -16,6 +16,8 @@ Generally two most important techniques for model selection are **Bayesian infer
 
 ---
 
+## Simplicity
+
 **What is simplicity?** Why bias our inference procedures towards simple models? What does simplicity even mean in the context of inference of parametric distributions?
 
 Suppose given a set of $N$ outcomes $E = \{e_1 ... e_N\}$ generated i.i.d. from a true distribution $t$
@@ -41,6 +43,8 @@ $$
 $$
 
 On a high level, this is asking which family of models most likely to explain observed data, while accounting for uncertainty of parameters in the family (this is where the integral appears). Here $A$ represents an entire model *family* (e.g. Gaussian distributions), $\Theta$ identifies one particular Gaussian distribution within that family. The paper is really focused on just choosing which model family is better.
+
+## Bayes Rule
 
 Recap of Bayes' Rule: Posterior = (Likelihood x Prior) / Evidence. Key to distinguish:
 - $P(A|E)$ - how probable is model family $A$ after observing data (object of interest)
@@ -99,6 +103,8 @@ This algebraic formulation is also relevant to the paper's argument about why it
 
 Another connection to compression - if you have a more natural model where almost any parameter configuration works, then the parameters do not need to be specified clearly - but if only a select few work, you need far more information - if the successful region takes fraction $f$ of prior probability mass, identifying region has information cost of $I = -\log_2 f$.
 
+## Central Limit Theorem
+
 Now, if you repeatedly collect datasets from underlying true distribution $t$, how well would you expect model family to perform.
 
 $$
@@ -122,6 +128,8 @@ CLT refresher: Given i.i.d. RV's $G_1, G_2, ..., G_N$, where each RV has $E[G_i]
 Notably, there is no assumption that the underlying distribution is Gaussian itself! RV can follow almost any distribution - yet the sum approaches Gaussian nonetheless as number of observations grows!
 
 Therefore, the average log-likelihood becomes more and more predictable: $\frac FN \approx \mathcal{N}(\mu, \frac{\sigma^2}N)$. As more observations collected, we get average log-likelihood around $\mu$.
+
+## Entropy and KL divergence
 
 Paper defines $\mu= \langle G_i(\Theta)\rangle_t = \int dx\thinspace t(x)\ln\Pr(x\mid\Theta)$ (angle brackets just denote expectation). This is saying draw observation from true distribution and evaluate how well candidate model predicts it. Here, $t(x)$ is the true underlying probability distribution that generates observations, evaluated at particular $x$ outcome (think probability density), and $P(x|\Theta)$ is the model's proposed probability density for that point.
 - For example, for a series of coin flips, if we had a true distribution $t(H) = 0.6$ and $t(T) = 0.4$, and candidate model predict $q(H) = 0.7$ and $q(T) = 0.3$, then we can calculate log-likelihood per observation: $\mu = 0.6 \ln(0.7) + 0.4\ln(0.3) \approx -0.6956$. If you collect 1,000 observations, expected total log likelihood is 695.6.
@@ -196,6 +204,8 @@ $$
 
 If model perfectly matches reality, then the exponential term is exactly 1 (resultant probability is very high, just think of the original formula $P(E|A)$, probability of the data given the model being high means the model is very likely). If model does not match reality well, then divergence expands and exponential approaches 0. Razor averages these scores across the entire parameter space.. to prevent overfitting where only one ideal parameter is good enough to fit to the data. The razor is basically saying, how much of the model family's parameter space provides sufficiently accurate description of that "reality", given $N$ observations available. If family has very broad coverage across parameter space, it will receive a good score.
 
+## Parametrization Invariance
+
 The main limitation of this candidate razor is that we assume we naively give each param configuration an equal weight. But different param priors can give different probabilities - for example, in Cartesian uniform prior ($dx\,dy$) total area of unit circle is $\pi$ and a smaller circle of radius 0.5 has an area of $\pi/4$, so the probability of selecting a point within the smaller circle is 0.25. Now say someone else independently describe model family using $r$ and $\phi$, since $r$ is uniformly distributed between 0 and 1, $P(r<0.5) = 50\%$! Notice that simply because we parametrized *in terms of r* rather than in terms of x/y, we get different probability densities for different parts of, say, a unit sphere (in parameter space). The second parametrization assigns disproportionately more probability to regions near center of circle, by its own definition!
 
 When you do integration with polar coordinates, the area increments are not equal, a ring near center of circle has less area than one near the outside. The area of the thin ring is about $dA = 2\pi r \, dr$, wherein the circumference increases with radius. The correct conversion between Cartesian and polar area elements is then:
@@ -227,6 +237,8 @@ R_N(A)= \frac{ \displaystyle\int d\mu(\Theta)\thinspace \textcolor{red}{\sqrt{\d
 $$
 
 where the only new term is $\sqrt{\det J}$, where $J$ is the Fisher information matrix. This serves the same geometric role as the extra $r$ in polar coords - corrects integration measure to account for statistical geometry of space.
+
+## Fisher Information
 
 Breaking down Fisher information first: for model with single parameter $\theta$:
 
@@ -288,7 +300,7 @@ Or written out: $J=\mathbb E\left[ (\nabla_\theta\ln p) (\nabla_\theta\ln p)^T \
 
 The corresponding statistical volume element is $dv= \sqrt{\det J} \, d\theta_1  \cdots d\theta_d$, where the determinant accounts for how much the geometry stretches or contracts volume across all parameter directions.
 
----
+## Jeffreys Prior
 
 We want to set regions containing equal amounts of statistical distance should receive equal prior probability. Therefore, prior probability assigned to tiny interval should be proportional to its statistical length $p(\theta)d\theta\propto ds$. Substituting ourexpression for statistical distance:
 
@@ -338,9 +350,10 @@ The two terms are very similar. In stat mech, you are trying to assign probabili
 
 So just like lowering temperature of physical system increasingly favors lower-energy microstates, increasing amount of available data favors distributions with lower KL divergence. In the limit of zero temperature, physical system will concentrate on the ground state, just like in limit of infinite data, statistical inference concentrates on distributions that best approximate the reality.
 
----
+Suppose you have parametric model with one continuous parameter. How many bits required to specify that parameter? Answer seems to be infinite because real number can infinite many decimal places. But suppose that, given observations, two nearby values can produce statistically indistinguishable predictions. Specifying which two values is then redundant - just need to encode parameter precisely enough to identify statistically distinct distribution.
+- ex. if model family contains $M$ distinguishable distributions at given resolution, identify one using fixed-length code requires $L \approx \log_2 M$. (ex. a million distinguishable distributions, you only need 20-bit fixed length cost)
 
-Suppose you have parametric model with one continuous parameter. How many bits required to specify that parameter? Answer seems to be infinite because real number can infinite many decimal places. But suppose that, given observations, two nearby values can produce statistically indistinguishable predictions. Specifying which two values is then redundant - just need to encode parameter precisely enough to identify statistically distinct distribution. ex. if model family contains $M$ distinguishable distributions at given resolution, identify one using fixed-length code requires $L \approx \log_2 M$. (ex. a million distinguishable distributions, you only need 20-bit fixed length cost)
+
 
 
 
