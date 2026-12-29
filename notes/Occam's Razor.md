@@ -498,5 +498,180 @@ $$
 
 where $D(t||\Theta)$ denotes how far each candidate distribution is from reality in information-theoretic terms, and $\sqrt{\det J}$ denotes how much local statistical volume each region of model occupies - both of these come from KL divergence.
 
+## Counting distinguishable models
 
+Given finite # observations, how accurately can it be determined which distribution generated them? Say you have a model that can generate billions of different mathematical distributions - but with your available data, can reliably distinguish only 100 possibilities.
+
+Say two candidate distributions: $f_1, f_2$ (for example coin flip, $P(H) = 0.5$ vs. $0.6$)
+One of them generates observations $E=\{e_1, ..., e_N\}$, want to figure out which one
+More observations collected, becomes easier to distinguish between the two distributions - but how to quantify distinguishability based on $N$
+
+Acceptance region $A_N \subseteq E^N$ - collection of possible datasets that would cause us to conclude that $f_1$ generated observations. $A_N^C$ the set of all datasets for which we choose $f_2$ instead
+- Think of $A_N$ as this line you draw in the sand deciding how to classify each particle of sand, which represents probability mass of each distribution, they are distinct but overlapping, they both span the full range of $E_N$.
+- You are in charge of where to draw it, but you are trying to separate "white sand" from "dark sand", which is the sequences generated from probability distributions of fair coin vs biased coin
+
+![396](assets/Occam's%20Razor/file-20261229122220957.png)
+
+ex. for coin flip, if proportion of heads below 55%, $f_1$, acceptance region in coin is:
+
+$$
+A_N= \left\lbrace E:\frac{\text{Number of heads}}{N}<0.55 \right\rbrace
+$$
+
+- **Type 1 error** $\alpha_N$ - choose $f_2$ when it is actually $f_1$ (false positive, assume $f_1$ is base hypothesis)
+$\alpha_N = f_1^N (A_N^C)$ where $N$ denotes joint probability distribution of $N$ independent observations, so this is saying *assuming* $f_1$ is true (only white sand), what is the probability of observing any dataset belonging to the set $A^C_N$ (white sand to the right of the threshold)
+- **Type 2 error** $\beta_N$ - choose $f_1$ when it is actually $f_2$ (false negative)
+$\beta_N = f_2^N (A_N)$ (probability of choosing black sand to the left of threshold)
+
+More formally: $f_1^N(E)=\prod_{i=1}^{N}f_1(e_i)$ - the joint probability distribution of $N$ independent observations, assuming $f_1$ is the distribution generating them
+
+Basically the frame of mind here is that you have to assume whatever hypothesis you have is true (only consider black or white sand), then what datasets generated under that hypothesis will still be labeled incorrectly. For example, if we assume the coin is actually fair and we flip 3 times, and we get $HHH$, our decision could still be that the coin is biased (even if it is not). So the interpretation is:
+
+$$
+\alpha_N= P(\text{Choose biased coin}\mid\text{Fair coin}), \quad 
+\beta_N= P(\text{Choose fair coin}\mid\text{Biased coin})
+$$
+
+Now say you allow yourself to incorrectly reject fair coin at most 5% of the time, $\epsilon = 0.05$ (in other words 5% false positive error, think no more than 5% of sand to the right of threshold). Consider all possible decision rules or cutoffs that respect this constraint, among these accepted ones you want to minimize the probability of incorrectly accepting the biased coin as fair (false negative Type II error, or having too much black sand to the left of the threshold) - otherwise you could just trivially accept the biased coin always.
+
+$$
+\beta_N^\epsilon= \min_{\substack{A_N\subseteq E^N\\\alpha_N\leq\epsilon}} \beta_N
+$$
+
+Take this carefully. This is saying given $N$ observations, smallest possible probability of mistaking distribution $f_2$ for $f_1$ (the false negative rate $B_N$) given that probability of mistaking $f_1$ for $f_2$ (false positive rate $A_N$) stays below threshold $\epsilon$. Read it as minimizing $B_N$ subject to the fact that $A_N$ is a subset of $E^N$ (space of all possible sequences of $N$ observations) and $\alpha_N \leq \epsilon$. Constrained optimization problem
+
+**Stein's lemma** (Chernoff-Stein lemma) - how quickly we can learn to distinguish two competing explanations of reality as we accumulate more evidence
+
+$$
+\lim_{\epsilon\rightarrow0} \lim_{N\rightarrow\infty} \frac1N\ln\beta_N^\epsilon = -D(f_1\Vert f_2)
+$$
+
+This says as $\epsilon$ goes to zero and $N$  goes to infinity (we collect more observations), rate at which optimal classification error decreases is determined by the KL divergence between two distributions! For intuition's sake, let's remove the limits for a moment:
+
+$$
+\frac1N\ln\beta_N^\epsilon \approx-D(f_1\Vert f_2)
+$$
+
+Rearranging the $N$ to the other side and then the natural log, we get:
+
+$$
+\beta_N^\epsilon \approx e^{-ND(f_1\Vert f_2)}
+$$
+
+This describes the leading exponential rate of decay, or how quickly the probability of making Type 2 error decreases as we collect more observations. Note that we have two factors here determining the ability to distinguish between the distributions, the amount of evidence $N$ we have, and how different the distributions are $D(f_1||f_2)$. This is exactly the exponential structure inside the razor!
+
+$$
+R_N(A)= \frac{ \displaystyle\int dV\thinspace \color{blue}{e^{-ND(t\Vert\Theta)}} }{ \displaystyle\int dV }
+$$
+
+Why does KL divergence appear? Say we take simplified example of a fair coin and then an unfair coin with $f_2(H) = 0.7$. Let's say you observe a single tail, how does that provide in favor of coin A over coin B? We calculate likelihood ratio: $\frac{f_1(T)}{f_2(T)} = \frac{0.5}{0.3} \approx1.667$ (i.e. tail is about 1.67 times as likely under Coin A as under Coin B). For heads: $\frac{f_1(H)}{f_2(H)} = \frac{0.5}{0.7} \approx0.714$. Head provides evidence in favor of B (70% less likely under A as B). So each flip contributes some evidence towards one explanation or the other.
+
+Evidence contributed by single observation is log-likelihood ratio: $I(x) = \ln \frac{f_1(x)}{f_2(x)}$ 
+For this particular example, heads log likelihood ratio is -0.3365 (evidence favoring B) and tails is 0.5108 (evidence favoring fair coin A)
+
+Say that the fair coin is actually responsible for the observations. What is the average amount of evidence we accumulate per observation in favor of correct explanation? In terms of the actual probabilities of the fair coin we get:
+
+$\mathbb E_{f_1}[I(x)] = 0.5(-0.3365) + 0.5(0.5108) = 0.0872$
+
+In general form it is: $\mathbb E_{f_1}[I(x)] = \Sigma_x f_1(x) \ln \frac{f_1(x)}{f_2(x)}$
+
+This is exactly the definition of KL divergence! An expectation over the natural log of the likelihoods. $D(f_1\Vert f_2) = \mathbb E_{x\sim f_1} \left[ \ln\frac{f_1(x)}{f_2(x)} \right]$. KL divergence is then the average amount of log-evidence that each observation provides in favor of true distribution over alternate distribution.
+
+After $N$ observations, we have $ND$ units of log-evidence. Given the independence, we have: $\frac{P(E\mid f_1)}{P(E\mid f_2)} = \prod_{i=1}^{N}\frac{f_1(x_i)}{f_2(x_i)}$, where each additional observation contributes additional likelihood multiplied together, taking log turns multiplication into addition:
+
+$$
+\ln\frac{P(E\mid f_1)}{P(E\mid f_2)} = \sum_{i=1}^{N}\ln\frac{f_1(x_i)}{f_2(x_i)}
+$$
+
+By law of large numbers, the sample average approaches expected value:
+
+$$
+\underbrace{\frac{1}{N}\sum_{i=1}^{N}\ln\frac{f_1(x_i)}{f_2(x_i)}}_{\text{Average observed evidence}} \approx \underbrace{D(f_1\Vert f_2)}_{\text{Expected evidence}}
+$$
+
+Multiplying both sides by N, get: $\ln\frac{P(E\mid f_1)}{P(E\mid f_2)} \approx ND(f_1\Vert f_2)$, intuitively you can think of it just like total evidence is about number of observations times average evidence per observation. Exponentiating both sides and taking the reciprocal:
+
+$$
+\frac{P(E\mid f_2)}{P(E\mid f_1)} \approx e^{-ND(f_1\Vert f_2)}
+$$
+
+Says that a dataset typical of $f_1$ becomes exponentially less likely under $f_2$, relative to $f_1$, as more observations collected. For the coin flipping example, $D(f_1 || f_2) \approx 0.0872$. For sequences containing exactly 50% heads/tails, following likelihood ratios are:
+- $N=10$, log-evidence $ND=0.872$, relative likelihood $e^{-ND} = 0.4182$
+- $N=100$, log-evidence $ND=8.718$, relative likelihood $e^{-ND} = 0.000164$
+- $N=1000$, log-evidence $ND=87.177$, relative log-likelihood $e^{-ND}=1.37\times10^{-38}$
+
+In other words, after 100 flips with exactly 50 heads, the observed sequence is ~6100x more likely under fair coin than biased coin. With 1000 heads, difference is insanely big. Importantly, evidence accumulates linearly in logarithmic space but exponentially in ordinary probability ratios.
+
+But this is just considering a single dataset - Stein's lemma is asking about all possible datasets. ex. all possible sequences of 100 coin flips, $2^{100}$, where $A_N$ represents all sequences that make us think it is fair coin. Choose $A_N$ s.t. it contains at least 95% of probability under coin A: $P_{f_1} (A_N) \geq 0.95$.
+
+$P_{f_2}(A_N) = \beta_N$ (think probability of Coin B to the left of $A_N$)
+
+For large $N$, typical sequences generated by the fair coin have this approximate relationship:
+
+$$
+P(E\mid f_2) \approx P(E\mid f_1)e^{-ND}
+$$
+
+In other words, the sequences that you would see generated by $f_1$ would be rated very improbable for $f_2$. Summing over many of these sequences, we would see that $P_{f_2} (A_N) \approx e^{-ND}$, i.e. the probability assigned by distribution $f_2$ for that boundary condition would approach a very small number defined in terms of the sequence length $N$ and the KL divergence.
+
+This connects several ideas together - in compression, KL divergence is excess information cost of using an incorrect model. In geometry, it is half the squared local statistical distance, made by our Taylor series approximation. In hypothesis testing, it is the asymptotic rate at which one distribution can be distinguished from another. And in Bayesian inference, it is the leading typical log likelihood penalty relative to true distribution.
+
+More concretely, imagine you have 2 distinct compression algorithms, wherein A is optimized for data generated by $f_1$ and B is optimized for data from $f_2$. Suppose reality generates data according to $f_1$.
+
+Then the ideal description length of an observation from A is $L_A(x) = -\ln f_1(x)$. Under B, it is $L_B(x) = - \ln f_2(x)$. Additional description length incurred by using B is:
+
+$$
+L_B(x) - L_A(x) = -\ln f_2(x) + \ln f_1(x) = \ln \frac{f_1(x)}{f_2(x)}
+$$
+
+This is exactly the log-evidence calculated above. $\underbrace{L_B(x)-L_A(x)}_ {\text{Extra compression cost}} = \underbrace{\ln\frac{f_1(x)}{f_2(x)}}_ {\text{Evidence favoring A}}$
+
+With expectation: $\mathbb E_{f_1}[L_B-L_A]=D(f_1\Vert f_2)$. In other words, amount by which one model compresses observations better than another is exactly the amount of log-evidence those observations provide in its favor. ex. a model compresses dataset into 1k bits and another requires 1,020 bits.. likelihood ratio is therefore $2^{20} \approx 1,000,000$ - therefore observed dataset is over 1 million times more likely under 1st model than 2nd model. Compression is equal to statistical evidence of the underlying model!!
+
+Stein's lemma lets us ask how difficult it would be for observer with $N$ observations to distinguish this model from underlying reality (in terms of log evidence!)
+
+Recalling from above, we derived the Taylor approximation: $D(p_\theta\Vert p_{\theta+\delta}) \approx\frac12J(\theta)\delta^2$ 
+Right after that, we also derived $\beta_N^\epsilon\sim_{\mathrm{exp}}e^{-ND}$
+
+They both motivate local distinguishability scale: $\frac N2 J(\theta) \delta^2$
+- Distributions being distinguished easily depends on how big $N$ is
+If you want to maintain same degree of statistical distinguishability, while $N$ goes up, keep this constant: $NJ(\theta)\delta^2$
+Solving this, we get that: $\delta\propto\frac1{\sqrt{NJ(\theta)}}$, which tells us how far apart two parameter values need to be before we can statistically distinguish them, given finite data. Interpretations:
+- $\delta\propto\frac1{\sqrt N}$ - if we increase observations by a factor of 100, we can distinguish parameter differences approximately 10 times smaller.
+- $\delta\propto\frac1{\sqrt J}$ - if region of parameter space has very high Fisher information, we can distinguish closer parameter values with same amount of data
+- If each distinguishable interval has width $\delta\propto\frac1{\sqrt{NJ(\theta)}}$, then number of distinguishable intervals in a small region $d\theta$ scales like $dM\propto\frac{d\theta}{\delta}$. For fixed $N$, $dM \propto \sqrt{J(\theta)}\,d\theta$
+
+Taking this more generally, suppose you have a model family with $d$ parameters. The number of statistically distinguishable distributions, under suitable fixed resolution criteria, scales as:
+
+$$
+M_N\propto N^{d/2} \int\sqrt{\det J}\thinspace d\Theta
+$$
+
+If you want to specify which distinguishable distribution to use, natural estimate would be: $L\approx\log_2M_N$ (the number of bits corresponding to number of distributions). Correspondingly:
+
+$$
+L\approx \frac d2\log_2N + \log_2\int\sqrt{\det J}\thinspace d\Theta + \text{constant}
+$$
+
+So you can see that the number of bits scales proportional to number of observations (basically more precise measurements mean more bits needed to communicate those measurements) - so one way of viewing that first term is that this is the "resolution cost" or how precisely we must specify the parameters. The second term is how responsive the distribution is to its parameters - in other words, how sensitive the probability distribution of observations is to slight changes in parameters. With high Fisher information, more bits are needed to specify the resolved parameter value, as parameters can be estimated more precisely.
+
+It may seem counterintuitive at this stage that more data would correspond with more bits required to encode the model - BUT the total MDL incorporates both model parameters AND a description of the data given the model:
+
+$$
+L_{\text{total}} = \underbrace{L(\Theta)}_{\text{Describe the model parameters}} + \underbrace{L(E\mid\Theta)}_{\text{Describe the data given the model}}
+$$
+
+First term grows logarithmically with the amount of data. But the second term grows **linearly** with the amount of data - so for a regular discrete model, expected total description length acts like:
+
+$$
+L_{\text{total}} \approx NH(t)+\frac d2\log_2N+O(1)
+$$
+
+Dividing by number of observations:
+
+$$
+\frac{L_{\text{total}}}{N} \approx H(t)+\frac{d\log_2N}{2N} +O\left(\frac1N\right)
+$$
+
+So the cost of describing parameters *per observation* goes to zero, so you can encode a more precise description of underlying distribution with only slightly longer description of parameters, and then a lower model description cost per observation.
 
