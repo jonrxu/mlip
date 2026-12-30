@@ -33,6 +33,20 @@ Kolmogorov complexity has two key properties:
 1. Invariance Theorem - for two optimal universal description languages $U$ and $V$, $|K_U(x)-K_V(x)|\leq c$, where $c$ independent of $x$. In other words, the shortest program does not depend on the programming language - because we can write an interpreter for one language *inside* the other. The interpreter's description cost is fixed, such that as the objects being described become sufficiently large, the fixed cost approaches 0. So in the limit, the actual language doesn't matter in principle.
 2. Uncomputable - no general algorithm can take any arbitrary string and return exact Kolmogorov complexity - if you just listed every program and tried to run it, some of them would never terminate but you would never know that (halting problem). Practical compression algorithms generally provide upper bounds on Kolmogorov complexity (and same argument carries over to neural networks).
 
+The first point is also why Kolmogorov complexity is reparametrization invariant! More precisely:
+
+$$
+K(f(x))\leq K(x)+K(f)+O(1)
+$$
+
+where the information content of transformed object cannot exceed information cost of the original $x$, the instruction for transforming $f$, and fixed computational overhead. For example, if $f$ is computable/reversible, we can apply theorem in both directions!!
+
+$$
+K(f(x))\leq K(x)+K(f)+O(1) \, \Longleftrightarrow \, K(x)\leq K(f(x))+K(f^{-1})+O(1)
+$$
+
+Since $f$ and $f^{-1}$ are fixed programs, their complexities are constants independent of $x$. Therefore: $K(f(x)) = K(x) + O(1)$.
+
 **Conditional Kolmogorov complexity** - the length of shortest program required to describe a new object $x$ given an existing object $y$:
 
 $$
