@@ -6,3 +6,12 @@ UPDATE: answered in part from the Twitter thread with Ryan Greene
 ---
 
 [**Massive Multiscale Simulation: Running Humans On Your Laptop**](https://www.lesswrong.com/posts/y9ze2fgxeJtkhmWEC/massive-multiscale-simulation-running-humans-on-your-laptop)
+- the TLDR of the argument is now you can get a perfectly accurate simulation of something with less atoms than in the original thing (a laptop GPU vs a human being), which seems wrong. nonetheless I think the spirit of it is correct.
+
+---
+
+Why is next token prediction so amenable to intelligence? Note an LLM can do more than just language, it can predict any next sequence of bits with the right setup (see iGPT, also multimodal LLMs that can process images, audio, video, etc.). So this suggests a generalizable pattern that is more broad than just language, but more fundamental to bit streams. Why this specifically?
+
+Perhaps because this exactly emulates the pattern found in Solomonoff induction, wherein you are trying to predict the next bit given a sequence of bits. This is extremely generalizable because according to this form of induction, all possible explanations or hypotheses can be encoded into a bit sequence, so you literally have a universal predictor. Solomonoff induction is just sequence prediction, of which classification is just one formulation. See Marcus Hutter's notes: https://hutter1.net/ai/suaibook.pdf
+
+![](assets/Open%20questions/Screenshot%202026-12-30%20at%2010.52.08%20AM.png)
